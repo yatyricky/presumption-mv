@@ -1,0 +1,53 @@
+# Rendered MV videos & large intermediate media
+*.mp4
+*.webm
+*.mov
+*.mkv
+*.avi
+*.flv
+*.wmv
+*.m4v
+*.wav
+*.flac
+*.psd
+*.aep
+
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-ssr/
+.vite/
+.cache/
+coverage/
+
+# Logs, temp & backup files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+
+# Local environment secrets
+.env
+.env.*
+!.env.example
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Test / browser automation artifacts
+playwright-report/
+test-results/
+
+# OS & IDE metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
