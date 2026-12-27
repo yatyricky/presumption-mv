@@ -496,6 +496,41 @@ export class KineticLyricsEngine {
       case 'cosmic-ash-whisper':
         this._drawCosmicAshWhisper(ctx, text, lineAge, lyric.progress, t, sb);
         break;
+      case 'overfit-integrated':
+        break;
+      case 'overfit-terminal':
+        this._drawOverfitTerminal(ctx, text, lineAge, lyric.progress, t);
+        break;
+      case 'overfit-branch':
+        this._drawOverfitBranch(ctx, text, lineAge, lyric.progress, t);
+        break;
+      case 'overfit-lock':
+        this._drawOverfitLock(ctx, text, lineAge, lyric.progress, t, sb, audio);
+        break;
+      case 'overfit-singularity':
+        this._drawOverfitSingularity(ctx, text, lineAge, lyric.progress, t, sb);
+        break;
+      case 'overfit-halting':
+        this._drawOverfitHalting(ctx, text, lineAge, lyric.progress, t);
+        break;
+      case 'overfit-bias':
+        this._drawOverfitBias(ctx, text, lineAge, lyric.progress, t);
+        break;
+      case 'overfit-fixedpoint':
+        this._drawOverfitFixedPoint(ctx, text, lineAge, lyric.progress, t);
+        break;
+      case 'busuanzi-integrated':
+      case 'gothic-integrated':
+        break;
+      case 'busuanzi-ink-verse':
+        this._drawBusuanziInk(ctx, text, lineAge, lyric.progress, 'verse');
+        break;
+      case 'busuanzi-ink-chorus':
+        this._drawBusuanziInk(ctx, text, lineAge, lyric.progress, 'chorus');
+        break;
+      case 'busuanzi-ink-outro':
+        this._drawBusuanziInk(ctx, text, lineAge, lyric.progress, 'outro');
+        break;
       default:
         this._drawAnthemFirework(ctx, text, nextText, lineAge, t, sb, audio);
     }
@@ -2307,7 +2342,6 @@ export class KineticLyricsEngine {
     ctx.textBaseline = 'middle';
     if ('letterSpacing' in ctx) ctx.letterSpacing = isWail ? '0px' : '6px';
 
-    const sheenX = -480 + ((t * 240) % 960);
     const drawHalf = (clipY0, clipY1, dy) => {
       ctx.save();
       ctx.beginPath();
@@ -2320,12 +2354,12 @@ export class KineticLyricsEngine {
       ctx.shadowBlur = isFinal ? 30 : 22;
       ctx.strokeText(text, cx, cy + dy);
 
-      const g = ctx.createLinearGradient(sheenX - 200, cy - 30, sheenX + 200, cy + 30);
-      g.addColorStop(0.0, '#FFFBEB');
-      g.addColorStop(0.45, '#FBBF24');
-      g.addColorStop(0.55, '#FFFFFF');
-      g.addColorStop(0.75, '#FDE68A');
-      g.addColorStop(1.0, '#FFFBEB');
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = 'transparent';
+      const g = ctx.createLinearGradient(0, cy - fontSize * 0.55, 0, cy + fontSize * 0.55);
+      g.addColorStop(0.0, '#FFFFFF');
+      g.addColorStop(0.55, '#FFF6E3');
+      g.addColorStop(1.0, '#FDE68A');
       ctx.fillStyle = g;
       ctx.fillText(text, cx, cy + dy);
       ctx.restore();
@@ -2338,17 +2372,17 @@ export class KineticLyricsEngine {
       drawHalf(0, H, 0);
     }
 
-    // Glowing molten-gold horizontal Kintsugi seam line running through the letters
-    if (!isWail) {
+    // Glowing molten-gold seam line ONLY on the intentionally parted line in A9
+    if (isParted) {
       const tw = Math.min(920, ctx.measureText(text).width * 0.56);
       const seamG = ctx.createLinearGradient(cx - tw, 0, cx + tw, 0);
       seamG.addColorStop(0.0, 'rgba(220, 38, 38, 0)');
       seamG.addColorStop(0.25, '#DC2626');
-      seamG.addColorStop(0.5, isParted ? '#FFFFFF' : '#FBBF24');
+      seamG.addColorStop(0.5, '#FFFFFF');
       seamG.addColorStop(0.75, '#FBBF24');
       seamG.addColorStop(1.0, 'rgba(251, 191, 36, 0)');
       ctx.strokeStyle = seamG;
-      ctx.lineWidth = isParted ? 3.2 : 2.0;
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.moveTo(cx - tw, cy + 2);
       ctx.lineTo(cx - tw * 0.45, cy - 2);
@@ -2455,6 +2489,492 @@ export class KineticLyricsEngine {
       ctx.fillStyle = isBurn ? '#FFFBEB' : '#FEF9C3';
       ctx.fillText(text, cx, cy);
     }
+    ctx.restore();
+  }
+
+  _isOverfitRoot(t, sb) {
+    const id = sb?.slide?.id || '';
+    return t >= 208.8 || id.startsWith('overfit_final') || id === 'overfit_post' || id === 'overfit_outro';
+  }
+
+  _drawShellSigil(ctx, x, y, isRoot, fontSize = 54, alpha = 1.0) {
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.font = `800 ${fontSize}px "Cascadia Mono", "Consolas", "SFMono-Regular", monospace`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const sigil = isRoot ? '#' : '$';
+    ctx.shadowColor = isRoot ? 'rgba(255, 46, 147, 0.85)' : 'rgba(34, 211, 238, 0.72)';
+    ctx.shadowBlur = isRoot ? 18 : 12;
+    ctx.fillStyle = isRoot ? '#FF2E93' : '#22D3EE';
+    ctx.fillText(sigil, x, y - 1);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = isRoot ? '#FFF1F2' : '#A5F3FC';
+    ctx.fillText(sigil, x, y - 1);
+    ctx.restore();
+  }
+
+  /**
+   * 05.过拟合 Archetype 1 (Intro / Verse 1 / Verse 2): Crisp sci-tech sans + shell `$` sigil.
+   */
+  _drawOverfitTerminal(ctx, text, age, _progress, _t, sb) {
+    const isRoot = this._isOverfitRoot(_t, sb);
+    const cx = W / 2;
+    const cy = H * 0.79;
+    const alpha = easeOutCubic(age / 0.26);
+    const rise = (1 - easeOutCubic(age / 0.32)) * 10;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    this._drawBaselinePillow(ctx, cx, cy, 650, 94, 0.6);
+
+    const fontBody = `600 58px ${FONT_CN}`;
+    const sigilW = 54;
+    ctx.font = fontBody;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+    const tw = ctx.measureText(text).width;
+    const totalW = sigilW + tw;
+    const startX = cx - totalW / 2;
+    const rx = Math.min(840, totalW / 2 + 32);
+
+    ctx.strokeStyle = isRoot ? 'rgba(255, 46, 147, 0.72)' : 'rgba(34, 211, 238, 0.68)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - rx, cy - 12);
+    ctx.lineTo(cx - rx, cy + 12);
+    ctx.moveTo(cx + rx, cy - 12);
+    ctx.lineTo(cx + rx, cy + 12);
+    ctx.stroke();
+
+    ctx.strokeStyle = isRoot ? 'rgba(255, 46, 147, 0.28)' : 'rgba(34, 211, 238, 0.26)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - rx + 10, cy + 40);
+    ctx.lineTo(cx + rx - 10, cy + 40);
+    ctx.stroke();
+
+    this._drawShellSigil(ctx, startX, cy + rise, isRoot, 52, 1.0);
+
+    ctx.font = fontBody;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+    ctx.shadowColor = isRoot ? 'rgba(255, 46, 147, 0.42)' : 'rgba(34, 211, 238, 0.42)';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = isRoot ? 'rgba(255, 46, 147, 0.16)' : 'rgba(34, 211, 238, 0.16)';
+    ctx.fillText(text, startX + sigilW, cy + rise);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillText(text, startX + sigilW, cy + rise);
+    ctx.restore();
+  }
+
+  /**
+   * 05.过拟合 Archetype 2 (Pre-Chorus): Shell `$` + monospace `if` / `else` token pill + crisp body.
+   */
+  _drawOverfitBranch(ctx, text, age, _progress, _t, sb) {
+    const isRoot = this._isOverfitRoot(_t, sb);
+    const cx = W / 2;
+    const cy = H * 0.835;
+    const alpha = easeOutCubic(age / 0.24);
+    const m = text.match(/^(if|else)\s+(.+)$/i);
+    const sigilW = 54;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    this._drawBaselinePillow(ctx, cx, cy, 620, 96, 0.62);
+
+    if (m) {
+      const kw = m[1];
+      const rest = m[2];
+      const isElse = kw.toLowerCase() === 'else';
+      const accent = isElse ? '#FF2E93' : '#22D3EE';
+      const kwFont = '700 44px "Consolas", "Cascadia Mono", "SFMono-Regular", monospace';
+      const bodyFont = `700 62px ${FONT_CN}`;
+
+      ctx.font = kwFont;
+      const kwW = ctx.measureText(kw).width + 32;
+      ctx.font = bodyFont;
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+      const restW = ctx.measureText(rest).width;
+      const gap = 22;
+      const totalW = sigilW + kwW + gap + restW;
+      const startX = cx - totalW / 2;
+
+      this._drawShellSigil(ctx, startX, cy, isRoot, 52, 1.0);
+
+      const pillX = startX + sigilW;
+      roundRect(ctx, pillX, cy - 30, kwW, 58, 8);
+      ctx.fillStyle = isElse ? 'rgba(255, 46, 147, 0.18)' : 'rgba(34, 211, 238, 0.18)';
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.font = kwFont;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = isElse ? '#F472B6' : '#67E8F9';
+      ctx.fillText(kw, pillX + kwW / 2, cy - 1);
+
+      ctx.font = bodyFont;
+      ctx.textAlign = 'left';
+      ctx.shadowColor = isElse ? 'rgba(255, 46, 147, 0.45)' : 'rgba(34, 211, 238, 0.45)';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.25)';
+      ctx.fillText(rest, pillX + kwW + gap, cy);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillText(rest, pillX + kwW + gap, cy);
+    } else {
+      const bodyFont = `700 60px ${FONT_CN}`;
+      ctx.font = bodyFont;
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
+      const tw = ctx.measureText(text).width;
+      const startX = cx - (sigilW + tw) / 2;
+
+      this._drawShellSigil(ctx, startX, cy, isRoot, 52, 1.0);
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(232, 121, 249, 0.45)';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.2)';
+      ctx.fillText(text, startX + sigilW, cy);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillText(text, startX + sigilW, cy);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * 05.过拟合 Archetype 3 (Choruses / Final Chorus):
+   * - Chorus 1 & 2: User-mode cyan `$` + `[  ]` target brackets.
+   * - Final Chorus (`>= 208.8s`): ROOT superuser acid-magenta `#` badge + `root@universe:~` tag!
+   */
+  _drawOverfitLock(ctx, text, age, _progress, _t, sb, audio) {
+    const isRoot = this._isOverfitRoot(_t, sb);
+    const cx = W / 2;
+    const cy = H * 0.785;
+    const punch = easeOutBack(clamp(age / 0.2));
+    const bassHit = audio?.bassPulse ?? 0;
+    const scale = 0.94 + 0.06 * punch + bassHit * 0.022;
+    const jitter = (sb.glitch || 0) * 14 * Math.sin(_t * 60);
+    const alpha = easeOutCubic(age / 0.16);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(cx + jitter, cy);
+    ctx.scale(scale, scale);
+
+    this._drawBaselinePillow(ctx, 0, 0, 740, 124, isRoot ? 0.7 : 0.62);
+
+    const bodyFont = `800 66px ${FONT_CN}`;
+    ctx.font = bodyFont;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+    const tw = Math.min(1520, ctx.measureText(text).width);
+    const sigilW = isRoot ? 68 : 60;
+    const totalW = sigilW + tw;
+    const startX = -totalW / 2;
+    const bx = totalW / 2 + 34;
+
+    // Target brackets [   ] — upgraded double rim in ROOT Final Chorus
+    ctx.strokeStyle = isRoot ? '#FF2E93' : 'rgba(255, 46, 147, 0.85)';
+    ctx.lineWidth = isRoot ? 3.2 : 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-bx + 20, -44); ctx.lineTo(-bx, -44); ctx.lineTo(-bx, 44); ctx.lineTo(-bx + 20, 44);
+    ctx.moveTo(bx - 20, -44); ctx.lineTo(bx, -44); ctx.lineTo(bx, 44); ctx.lineTo(bx - 20, 44);
+    ctx.stroke();
+
+    if (isRoot) {
+      // Crisp micro privilege label perched cleanly above left bracket
+      ctx.font = '700 13px "Cascadia Mono", "Consolas", monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#F472B6';
+      ctx.fillText('root@universe:~  UID=0', -bx + 8, -58);
+
+      // Glowing magenta ROOT `#` pill
+      roundRect(ctx, startX, -32, 54, 64, 8);
+      ctx.fillStyle = 'rgba(255, 46, 147, 0.28)';
+      ctx.fill();
+      ctx.strokeStyle = '#FF2E93';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      this._drawShellSigil(ctx, startX + 12, 0, true, 50, 1.0);
+    } else {
+      this._drawShellSigil(ctx, startX, 0, false, 58, 1.0);
+    }
+
+    // Subtle micro-split cyan & acid-magenta chromatic offsets
+    const split = (isRoot ? 2.6 : 1.8) + (sb.glitch || 0) * 5.0;
+    ctx.font = bodyFont;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = isRoot ? 'rgba(34, 211, 238, 0.85)' : 'rgba(34, 211, 238, 0.72)';
+    ctx.fillText(text, startX + sigilW - split, 0);
+    ctx.fillStyle = isRoot ? 'rgba(255, 46, 147, 0.88)' : 'rgba(255, 46, 147, 0.72)';
+    ctx.fillText(text, startX + sigilW + split, 0);
+
+    // Crisp pure-white main foreground text
+    ctx.fillStyle = isRoot ? '#FFFDFD' : '#F8FAFC';
+    ctx.fillText(text, startX + sigilW, 0);
+    ctx.restore();
+  }
+
+  /**
+   * 05.过拟合 Archetype 4 (Bridge Denoise / Black Hole / Heat Death): `$` prefix + wide tracking.
+   */
+  _drawOverfitSingularity(ctx, text, age, _progress, _t, sb) {
+    const id = sb?.slide?.id || '';
+    const isBH = id === 'overfit_bridge_blackhole' || id === 'overfit_bridge_will';
+    const cx = W / 2;
+    const cy = H * 0.79;
+    const alpha = easeOutCubic(age / 0.35);
+    const tracking = 13 - easeOutCubic(clamp(age / 0.5)) * 8;
+    const sigilW = 54;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    this._drawBaselinePillow(ctx, cx, cy, 690, 108, 0.64);
+
+    const bodyFont = `700 60px ${FONT_CN}`;
+    ctx.font = bodyFont;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = `${tracking.toFixed(1)}px`;
+    const tw = ctx.measureText(text).width;
+    const startX = cx - (sigilW + tw) / 2;
+
+    this._drawShellSigil(ctx, startX, cy, false, 52, isBH ? 0.95 : 0.85);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = isBH ? 'rgba(255, 46, 147, 0.78)' : 'rgba(34, 211, 238, 0.65)';
+    ctx.shadowBlur = isBH ? 20 : 14;
+    ctx.fillStyle = isBH ? 'rgba(255, 46, 147, 0.25)' : 'rgba(34, 211, 238, 0.22)';
+    ctx.fillText(text, startX + sigilW, cy);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = isBH ? '#FFF1F2' : '#ECFEFF';
+    ctx.fillText(text, startX + sigilW, cy);
+    ctx.restore();
+  }
+
+  /**
+   * 05.过拟合 Archetype 5 (Break — Halting Problem): Dead-center `$` terminal prompt + blinking cursor.
+   */
+  _drawOverfitHalting(ctx, text, age, _progress, t) {
+    const cx = W / 2;
+    const cy = H * 0.59;
+    const alpha = easeOutCubic(age / 0.22);
+    const isStutter = t >= 202.2;
+    const stutterSplit = isStutter ? Math.abs(Math.sin(t * 28)) * 3.8 : 0;
+    const sigilW = 58;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    this._drawBaselinePillow(ctx, cx, cy, 670, 118, 0.74);
+
+    const bodyFont = `700 62px "Consolas", "Cascadia Mono", ${FONT_CN}`;
+    ctx.font = bodyFont;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '6px';
+    const tw = ctx.measureText(text).width;
+    const startX = cx - (sigilW + tw) / 2;
+
+    this._drawShellSigil(ctx, startX, cy, false, 58, 1.0);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    if (stutterSplit > 0.4) {
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.68)';
+      ctx.fillText(text, startX + sigilW - stutterSplit, cy);
+      ctx.fillStyle = 'rgba(255, 46, 147, 0.68)';
+      ctx.fillText(text, startX + sigilW + stutterSplit, cy);
+    }
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillText(text, startX + sigilW, cy);
+
+    // Blinking ice-cyan / magenta block cursor
+    const blinkOn = Math.floor(t * (isStutter ? 7.0 : 2.6)) % 2 === 0;
+    if (blinkOn) {
+      ctx.fillStyle = isStutter ? '#FF2E93' : '#22D3EE';
+      ctx.fillRect(startX + sigilW + tw + 18, cy - 30, 22, 60);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * 05.过拟合 Archetype 6 (Post-Chorus — RLHF Bias): Tilted -2.8° caption + ROOT `#` + glowing RLHF badge.
+   */
+  _drawOverfitBias(ctx, text, age, _progress, _t) {
+    const cx = W / 2;
+    const cy = H * 0.775;
+    const alpha = easeOutCubic(age / 0.18);
+    const m = text.match(/^(RLHF)\s+(.+)$/);
+    const sigilW = 58;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(cx, cy);
+    ctx.rotate(-2.8 * (Math.PI / 180));
+    this._drawBaselinePillow(ctx, 0, 0, 680, 112, 0.68);
+
+    if (m) {
+      const kw = m[1];
+      const rest = m[2];
+      const kwFont = '800 50px "Consolas", "Cascadia Mono", monospace';
+      const bodyFont = `800 66px ${FONT_CN}`;
+      ctx.font = kwFont;
+      const kwW = ctx.measureText(kw).width + 38;
+      ctx.font = bodyFont;
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+      const restW = ctx.measureText(rest).width;
+      const gap = 22;
+      const startX = -(sigilW + kwW + gap + restW) / 2;
+
+      this._drawShellSigil(ctx, startX, 0, true, 56, 1.0);
+
+      const pillX = startX + sigilW;
+      roundRect(ctx, pillX, -34, kwW, 68, 10);
+      ctx.fillStyle = 'rgba(255, 46, 147, 0.28)';
+      ctx.fill();
+      ctx.strokeStyle = '#FF2E93';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      ctx.font = kwFont;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#FFF1F2';
+      ctx.fillText(kw, pillX + kwW / 2, 0);
+
+      ctx.font = bodyFont;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.72)';
+      ctx.fillText(rest, pillX + kwW + gap - 2, 0);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillText(rest, pillX + kwW + gap, 0);
+    } else {
+      const bodyFont = `800 68px ${FONT_CN}`;
+      ctx.font = bodyFont;
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '6px';
+      const tw = ctx.measureText(text).width;
+      const startX = -(sigilW + tw) / 2;
+      this._drawShellSigil(ctx, startX, 0, true, 56, 1.0);
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255, 46, 147, 0.78)';
+      ctx.fillText(text, startX + sigilW + 2.4, 0);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillText(text, startX + sigilW, 0);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * 05.过拟合 Archetype 7 (Outro — Fixed Point): Quiet ROOT `#` prefix + wide-tracked minimal line.
+   */
+  _drawOverfitFixedPoint(ctx, text, age, progress, _t) {
+    const cx = W / 2;
+    const cy = H * 0.78;
+    const fadeOut = progress > 0.72 ? clamp(1 - (progress - 0.72) / 0.28) : 1.0;
+    const alpha = easeOutCubic(age / 0.55) * 0.92 * fadeOut;
+    const sigilW = 50;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    this._drawBaselinePillow(ctx, cx, cy, 560, 92, 0.46);
+
+    ctx.fillStyle = '#FF2E93';
+    ctx.beginPath();
+    ctx.arc(cx, cy - 52, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 52, 10.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const bodyFont = `500 58px ${FONT_CN}`;
+    ctx.font = bodyFont;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '12px';
+    const tw = ctx.measureText(text).width;
+    const startX = cx - (sigilW + tw) / 2;
+
+    this._drawShellSigil(ctx, startX, cy, true, 46, 0.85);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(34, 211, 238, 0.42)';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.16)';
+    ctx.fillText(text, startX + sigilW, cy);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillText(text, startX + sigilW, cy);
+    ctx.restore();
+  }
+
+  /**
+   * 06.卜算子·无端 — Classical Song-serif ink-wash lyrics with subtle vermilion seal dot.
+   */
+  _drawBusuanziInk(ctx, text, age, progress, variant = 'verse') {
+    const isChorus = variant === 'chorus';
+    const isOutro = variant === 'outro';
+    const cx = W / 2;
+    const cy = isOutro ? H * 0.74 : H * 0.79;
+    const fadeIn = easeOutCubic(age / (isOutro ? 0.85 : 0.55));
+    const fadeOut = isOutro && progress > 0.72 ? clamp(1 - (progress - 0.72) / 0.28) : 1.0;
+    const drift = (1 - easeOutCubic(age / 0.65)) * 10;
+
+    ctx.save();
+    ctx.globalAlpha = fadeIn * fadeOut * (isOutro ? 0.90 : 0.96);
+    this._drawBaselinePillow(ctx, cx, cy, isChorus ? 640 : 540, 102, 0.42);
+
+    const fontSize = isChorus ? 66 : isOutro ? 62 : 58;
+    const tracking = isChorus ? 10 : isOutro ? 14 : 9;
+    ctx.font = `${isChorus ? 600 : 500} ${fontSize}px ${FONT_SERIF}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if ('letterSpacing' in ctx) ctx.letterSpacing = `${tracking}px`;
+    const tw = ctx.measureText(text).width;
+
+    // Delicate celadon hairline divider beneath chorus/outro
+    if (isChorus || isOutro) {
+      const ruleW = Math.min(540, tw * 0.55);
+      const rg = ctx.createLinearGradient(cx - ruleW, cy, cx + ruleW, cy);
+      rg.addColorStop(0.0, 'rgba(203,213,225,0)');
+      rg.addColorStop(0.5, 'rgba(203,213,225,0.42)');
+      rg.addColorStop(1.0, 'rgba(203,213,225,0)');
+      ctx.strokeStyle = rg;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx - ruleW, cy + 44);
+      ctx.lineTo(cx + ruleW, cy + 44);
+      ctx.stroke();
+
+      // Tiny traditional vermilion dot accent
+      ctx.fillStyle = '#A62639';
+      ctx.beginPath();
+      ctx.arc(cx + tw / 2 + 26, cy - 10 + drift, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crisp ivory fill with soft sumi shadow only (zero dirty sheen!)
+    ctx.shadowColor = 'rgba(4, 9, 14, 0.85)';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = 'rgba(245, 240, 230, 0.16)';
+    ctx.fillText(text, cx, cy + drift);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = isChorus ? '#FAF6EE' : '#EFEAE0';
+    ctx.fillText(text, cx, cy + drift);
     ctx.restore();
   }
 }

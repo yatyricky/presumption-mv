@@ -46,6 +46,8 @@ export class AudioEngine {
 
     this.waveformPeaks = null;
     this.energyEnvelope = null;
+    this.bassEnvelope = null;
+    this.bassPulse = 0;
     this.hasWaveform = false;
     this.lastError = null;
 
@@ -297,6 +299,41 @@ export class AudioEngine {
         envelope[i] = Math.min(1, envelope[i] / maxEnv);
       }
       this.energyEnvelope = envelope;
+
+      // 3) Compute deterministic 30 Hz low-pass (<150 Hz) bass/kick contrast pulse envelope
+      const rc = 1 / (2 * Math.PI * 150);
+      const dt = 1 / sampleRate;
+      const lpAlpha = dt / (rc + dt);
+      const rawBass = new Float32Array(envLen);
+      let lp = 0;
+      let maxBass = 0.001;
+      for (let i = 0; i < envLen; i++) {
+        const start = i * stepSamples;
+        const end = Math.min(totalSamples, start + stepSamples);
+        let sumSq = 0;
+        let cnt = 0;
+        for (let s = start; s < end; s++) {
+          const v = ch1 ? (ch0[s] + ch1[s]) * 0.5 : ch0[s];
+          lp += lpAlpha * (v - lp);
+          sumSq += lp * lp;
+          cnt++;
+        }
+        const rms = cnt > 0 ? Math.sqrt(sumSq / cnt) : 0;
+        rawBass[i] = rms;
+        if (rms > maxBass) maxBass = rms;
+      }
+      const bassContrast = new Float32Array(envLen);
+      const winHalf = 45; // ±1.5s local baseline at 30 Hz
+      for (let i = 0; i < envLen; i++) {
+        const w0 = Math.max(0, i - winHalf);
+        const w1 = Math.min(envLen - 1, i + winHalf);
+        let sum = 0;
+        for (let j = w0; j <= w1; j++) sum += rawBass[j];
+        const localMean = sum / Math.max(1, w1 - w0 + 1);
+        const v = (rawBass[i] - localMean * 0.72) / Math.max(0.06 * maxBass, maxBass * 0.42);
+        bassContrast[i] = Math.max(0, Math.min(1, v));
+      }
+      this.bassEnvelope = bassContrast;
       this.hasWaveform = true;
       return peaks;
     } catch (err) {
@@ -343,6 +380,21 @@ export class AudioEngine {
       transient = Math.max(0, envVal - this.energyEnvelope[prevIdx]) * 3.8;
     }
 
+    // Deterministic bass/kick contrast pulse (safe for scrubbing & parallel MP4 sharding)
+    let bassPulse = 0;
+    if (this.bassEnvelope && this.bassEnvelope.length > 1) {
+      const idx = Math.max(0, Math.min(this.bassEnvelope.length - 1, Math.floor(t * ENVELOPE_FPS)));
+      let best = 0;
+      for (let k = 0; k <= 8; k++) {
+        const j = idx - k;
+        if (j < 0) break;
+        const val = this.bassEnvelope[j] * Math.exp(-k * 0.24);
+        if (val > best) best = val;
+      }
+      bassPulse = Math.pow(Math.max(0, Math.min(1, best)), 1.15);
+    }
+    this.bassPulse = bassPulse;
+
     const energyBase = Math.max(0.16, Math.min(1, envVal * 0.72 + sectionIntensity * 0.35));
     const arp = 0.5 + 0.5 * Math.sin(t * (this.noDrums ? 1.05 : Math.PI * 4) + ((beatFloat % 4) / 4) * Math.PI * 2);
 
@@ -373,6 +425,7 @@ export class AudioEngine {
         high: this.high,
         energy: this.energy,
         kickPulse: 0,
+        bassPulse,
         beatPhase: this.beatPhase,
         bins: this.bins,
       };
@@ -407,6 +460,7 @@ export class AudioEngine {
       high: this.high,
       energy: this.energy,
       kickPulse: this.kickPulse,
+      bassPulse,
       beatPhase: this.beatPhase,
       bins: this.bins,
     };

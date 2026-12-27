@@ -71,7 +71,7 @@ function getLineEndTime(current, next, options = {}) {
   const defaultMaxDur = options.defaultMaxDur ?? 5.2;
   const defaultGapThreshold = options.defaultGapThreshold ?? 7.5;
 
-  let endTime = next ? next.time : current.time + 2.6;
+  let endTime = next ? next.time : current.time + 60;
 
   for (const [gapStart] of gaps) {
     if (current.time < gapStart && endTime > gapStart) {

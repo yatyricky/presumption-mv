@@ -1,5 +1,5 @@
 /**
- * Track 06: 《ERISED》 (厄里斯魔镜) — 10-Act Visual & Shader Choreography
+ * Track 07: 《ERISED》 (厄里斯魔镜) — 10-Act Visual & Shader Choreography
  * Designed by Gemini Carbon (High):
  * - Makoto Shinkai Volumetric God Rays (ZERO sweeping lightLeak / spotlight!)
  * - Wong Kar-wai 3-Layer Recursive Ghosting Trails
@@ -9,7 +9,7 @@
  * - Extreme Art-House Restraint: 0 to 11 localized micro-accents per act.
  */
 
-const SLIDE_BASE = './tracks/06-erised/slides';
+const SLIDE_BASE = './tracks/07-erised/slides';
 
 export const SLIDES = [
   {
@@ -573,9 +573,9 @@ export function evaluateStoryboard(t) {
 }
 
 export const ERISED_TRACK = {
-  id: '06-erised',
-  code: '06',
-  shortLabel: '06 ERISED',
+  id: '07-erised',
+  code: '07',
+  shortLabel: '07 ERISED',
   title: 'ERISED',
   subtitle: '厄里斯魔镜',
   pageTitle: 'ERISED · 厄里斯魔镜 — Three.js WebGPU MV',
@@ -584,11 +584,11 @@ export const ERISED_TRACK = {
   bpmLabel: 'DREAM POP · AMBIENT',
   noDrums: true,
   durationFallback: 271.8,
-  audioUrl: './tracks/06-erised/track.mp3',
-  lrcUrl: './tracks/06-erised/lyrics.lrc',
-  defaultOutputRel: '06.ERISED/ERISED-MV-1080p60.mp4',
+  audioUrl: './tracks/07-erised/track.mp3',
+  lrcUrl: './tracks/07-erised/lyrics.lrc',
+  defaultOutputRel: '07.ERISED/ERISED-MV-1080p60.mp4',
   splashKicker: 'PSYCHEDELIC DREAM POP · NO DRUMS · VOLUMETRIC GOD RAYS',
-  splashSub: '《臆断》TRACK 06 // DREAM POP · 点击任意处播放音乐与 MV',
+  splashSub: '《臆断》TRACK 07 // DREAM POP · 点击任意处播放音乐与 MV',
   idleShowcase: { start: 82.0, span: 18, speed: 0.45 },
   features: {
     dollarRain: false,

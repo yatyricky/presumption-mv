@@ -8,10 +8,13 @@ import {
   createSlideStageMaterial,
   createWatermarkMaterial,
 } from '../shaders/mvShaders.js';
+import { createBlackHoleMaterial } from '../shaders/blackHoleShader.js';
 import { KineticLyricsEngine } from './KineticLyricsEngine.js';
 import { TextParticleBurst } from './TextParticleBurst.js';
 import { Bone2DSkinningDeformer } from './Bone2DSkinningDeformer.js';
 import { Rigged2DProps } from './Rigged2DProps.js';
+import { OverfittingCodeStage } from './OverfittingCodeStage.js';
+import { InkWashBusuanziStage } from './InkWashBusuanziStage.js';
 
 /**
  * Unified 16:9 WebGPU Orthographic MV Renderer (multi-track):
@@ -36,6 +39,7 @@ export class SlideMVApp {
     this.slideTextures = {};
     this.fallbackTex = null;
     this.stageMat = null;
+    this.blackHoleMesh = null;
     this.lyricEngine = null;
     this.particles = null;
     this.isOffline = false;
@@ -74,31 +78,47 @@ export class SlideMVApp {
     fCtx.fillRect(0, 0, 4, 4);
     this.fallbackTex = new THREE.CanvasTexture(fCanvas);
 
-    // Preload all unique slide images in parallel
+    // Preload all unique slide images in parallel (skipped for pure procedural code stages)
     const slides = this.trackConfig.slides;
-    const loader = new THREE.TextureLoader();
-    const uniqueUrls = [...new Set(slides.map((s) => s.url))];
-    await Promise.all(
-      uniqueUrls.map(async (url) => {
-        try {
-          const tex = await loader.loadAsync(url);
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = 8;
-          tex.wrapS = THREE.ClampToEdgeWrapping;
-          tex.wrapT = THREE.ClampToEdgeWrapping;
-          this.slideTextures[url] = tex;
-        } catch (err) {
-          console.warn('Slide texture failed to load:', url, err);
-          this.slideTextures[url] = this.fallbackTex;
-        }
-      })
-    );
+    this.isProceduralCodeStage = Boolean(this.trackConfig?.features?.proceduralCodeStage);
+    this.codeStage = null;
+    if (this.isProceduralCodeStage) {
+      this.codeStage = this.trackConfig?.features?.proceduralStageType === 'busuanzi-ink'
+        ? new InkWashBusuanziStage()
+        : new OverfittingCodeStage();
+      this.stageMat = createSlideStageMaterial(
+        this.uniforms,
+        this.codeStage.texture,
+        this.codeStage.texture,
+        { supportOverlayAlpha: Boolean(this.trackConfig?.features?.overfitting) }
+      );
+      this._currentPairKey = '__PROCEDURAL_CODE_STAGE__';
+    } else {
+      const loader = new THREE.TextureLoader();
+      const uniqueUrls = [...new Set(slides.map((s) => s.url).filter(Boolean))];
+      await Promise.all(
+        uniqueUrls.map(async (url) => {
+          try {
+            const tex = await loader.loadAsync(url);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = 8;
+            tex.wrapS = THREE.ClampToEdgeWrapping;
+            tex.wrapT = THREE.ClampToEdgeWrapping;
+            this.slideTextures[url] = tex;
+          } catch (err) {
+            console.warn('Slide texture failed to load:', url, err);
+            this.slideTextures[url] = this.fallbackTex;
+          }
+        })
+      );
+      const firstTex = this.slideTextures[slides[0].url] || this.fallbackTex;
+      this.stageMat = createSlideStageMaterial(this.uniforms, firstTex, firstTex);
+      this._currentPairKey = `${slides[0].url}|${slides[0].url}`;
+    }
 
     // Layer 0: Subdivided 16:9 Slide Stage plane (supports 2D LBS bone skinning!)
-    const firstTex = this.slideTextures[slides[0].url] || this.fallbackTex;
     this._texNodeA = null;
     this._texNodeB = null;
-    this.stageMat = createSlideStageMaterial(this.uniforms, firstTex, firstTex);
     const stageGeo = new THREE.PlaneGeometry(16, 9, 96, 54);
     const planeGeo = new THREE.PlaneGeometry(16, 9);
     this.stageMesh = new THREE.Mesh(stageGeo, this.stageMat);
@@ -107,7 +127,16 @@ export class SlideMVApp {
     this.scene.add(this.stageMesh);
     this.skinDeformer = new Bone2DSkinningDeformer(stageGeo);
 
-    this._currentPairKey = `${slides[0].url}|${slides[0].url}`;
+    // Layer -1: Optional GPU Schwarzschild Ray-Marched Gargantua Black Hole (`05.过拟合` Acts 16-17)
+    if (this.trackConfig?.features?.overfitting) {
+      const bhMat = createBlackHoleMaterial(this.uniforms);
+      this.blackHoleMesh = new THREE.Mesh(planeGeo, bhMat);
+      this.blackHoleMesh.position.z = -1.3;
+      this.blackHoleMesh.renderOrder = -2;
+      this.blackHoleMesh.visible = false;
+      this.scene.add(this.blackHoleMesh);
+    }
+
     this._stageMatCache = new Map();
     this._stageMatCache.set(this._currentPairKey, this.stageMat);
 
@@ -361,6 +390,7 @@ export class SlideMVApp {
   }
 
   _ensureStagePair(urlA, urlB) {
+    if (this.isProceduralCodeStage) return;
     const key = `${urlA}|${urlB}`;
     if (key === this._currentPairKey) return;
     let mat = this._stageMatCache.get(key);
@@ -380,7 +410,16 @@ export class SlideMVApp {
     u.uTime.value = t;
     const isSunnyFunk = Boolean(this.trackConfig?.features?.sunnyFunk);
     const isOldScar = Boolean(this.trackConfig?.features?.oldScar);
-    u.uKick.value = (isSunnyFunk || isOldScar) ? 0.0 : audio.kickPulse;
+    const isOverfitting = Boolean(this.trackConfig?.features?.overfitting);
+    const isBusuanzi = this.trackConfig?.features?.proceduralStageType === 'busuanzi-ink';
+    const isGothic = Boolean(this.trackConfig?.features?.gothicComic);
+    u.uKick.value = (isSunnyFunk || isOldScar || isBusuanzi)
+      ? 0.0
+      : isGothic
+        ? audio.kickPulse * 0.28
+        : isOverfitting
+          ? audio.kickPulse * 0.42
+          : audio.kickPulse;
     u.uBass.value = audio.bass;
     u.uEnergy.value = audio.energy;
 
@@ -421,8 +460,15 @@ export class SlideMVApp {
     u.uNocturneMood.value = sb.nocturneMood ?? 0.0;
     u.uPrismHaze.value = 0.0;
     u.uEtherFade.value = sb.etherFade ?? 0.0;
-    // FX 7-11: Sunny Funk / 35mm Analog Summer (`08.答案`, all 0.0 for `03`/`06`)
-    u.uFilmHalation.value = sb.filmHalation ?? 0.0;
+    // FX 7-11 & 14: Sunny Funk / 35mm Analog Summer + Warm-Ring Beat Modulation
+    const ringPulseAmt = sb.ringPulseAmt ?? 0.0;
+    const ringBeat = ringPulseAmt * (audio.bassPulse ?? 0.0);
+    const ringGlow = (sb.ringGlow ?? 1.0) + ringBeat;
+    u.uRingGlow.value = ringGlow;
+    if (ringPulseAmt > 0) {
+      u.uLightCutoff.value = (sb.lightCutoff ?? 0.0) + ringBeat * 0.65;
+    }
+    u.uFilmHalation.value = (sb.filmHalation ?? 0.0) + (ringPulseAmt > 0 ? ringBeat * 0.32 : 0.0);
     u.uSunBleach.value = sb.sunBleach ?? 0.0;
     u.uRisoGrain.value = sb.risoGrain ?? 0.0;
     u.uSummerShimmer.value = sb.summerShimmer ?? 0.0;
@@ -431,12 +477,38 @@ export class SlideMVApp {
     u.uLocalFxType.value = sb.localFxType ?? 0.0;
     u.uLocalFxAmt.value = sb.localFxAmt ?? 0.0;
     u.uFreezeTime.value = sb.freezeAt ?? 9999.0;
-    u.uFilmGrain.value = (isSunnyFunk || isOldScar) ? 0.0 : 1.0;
+    u.uFilmGrain.value = (isSunnyFunk || isOldScar || isOverfitting || isBusuanzi || isGothic) ? 0.0 : 1.0;
     u.uSeaRippleAmt.value = sb.seaRippleAmt ?? 0.0;
     u.uSeaRippleMode.value = sb.seaRippleMode ?? 0.0;
     u.uParallelRay.value = sb.parallelRay ?? 0.0;
+    u.uXuanPaperAmt.value = isBusuanzi ? 1.0 : 0.0;
+    u.uGothicComicAmt.value = isGothic ? 1.0 : 0.0;
+    u.uGothicHalftone.value = isGothic ? (sb.gothicHalftone ?? 0.0) : 0.0;
+    u.uCrimsonPulse.value = isGothic ? (sb.crimsonPulse ?? 0.0) : 0.0;
+    u.uComicImpact.value = isGothic ? (sb.comicImpact ?? 0.0) : 0.0;
+    u.uBlackHoleAmt.value = sb.blackHoleAmt ?? 0.0;
+    if (this.blackHoleMesh) {
+      const showBh = u.uBlackHoleAmt.value > 0.001;
+      this.blackHoleMesh.visible = showBh;
+      if (showBh) {
+        u.uBhCamDist.value = sb.bhCamDist ?? 13.5;
+        u.uBhPitch.value = sb.bhPitch ?? 0.16;
+        u.uBhYaw.value = sb.bhYaw ?? 0.0;
+        u.uBhRoll.value = sb.bhRoll ?? -0.12;
+        u.uBhCooling.value = sb.bhCooling ?? 0.0;
+        u.uBhSpin.value = sb.bhSpin ?? 1.0;
+        u.uBhFade.value = sb.bhFade ?? 1.0;
+        u.uBhCenterY.value = sb.bhCenterY ?? 0.0;
+      }
+    }
     if (isOldScar) {
       u.uEtherTint.value.setRGB(0.014, 0.011, 0.015);
+    } else if (isOverfitting) {
+      u.uEtherTint.value.setRGB(0.012, 0.024, 0.048);
+    } else if (isBusuanzi) {
+      u.uEtherTint.value.setRGB(0.885, 0.895, 0.862);
+    } else if (isGothic) {
+      u.uEtherTint.value.setRGB(0.027, 0.027, 0.035);
     } else {
       u.uEtherTint.value.setRGB(0.022, 0.04, 0.095);
     }
@@ -463,31 +535,62 @@ export class SlideMVApp {
       'kintsugi-fracture-gold': 0.0,
       'clinical-moss-serif': 0.0,
       'cosmic-ash-whisper': 0.0,
+      'overfit-integrated': 0.0,
+      'overfit-terminal': 0.0,
+      'overfit-branch': 0.0,
+      'overfit-lock': 0.0,
+      'overfit-singularity': 0.0,
+      'overfit-halting': 0.0,
+      'overfit-bias': 0.0,
+      'overfit-fixedpoint': 0.0,
+      'busuanzi-ink-verse': 0.0,
+      'busuanzi-ink-chorus': 0.0,
+      'busuanzi-ink-outro': 0.0,
     };
     u.uLyricWave.value = waveMap[sb.lyricMode] ?? 0.0;
-    u.uEmissiveBoost.value = this.trackConfig?.noDrums
-      ? 1.04
-      : isSunnyFunk
-        ? 1.05
-        : isOldScar
-          ? 1.06
-          : (sb.intensity > 0.8 ? 1.18 : 1.08);
+    u.uEmissiveBoost.value = (isBusuanzi || isGothic)
+      ? 1.0
+      : this.trackConfig?.noDrums
+        ? 1.04
+        : isSunnyFunk
+          ? 1.05
+          : isOldScar
+            ? 1.06
+            : isOverfitting
+              ? (sb.intensity > 0.8 ? 1.12 : 1.06)
+              : (sb.intensity > 0.8 ? 1.18 : 1.08);
 
     // Post-processing dynamic punch (zero RGB smear / zero pump on `noDrums`, `sunnyFunk`, `oldScar`!)
     if (this._bloomStrengthNode) {
-      this._bloomStrengthNode.value = this.trackConfig?.noDrums
-        ? sb.bloom * 0.56
-        : (isSunnyFunk || isOldScar)
-          ? sb.bloom * 0.54
-          : sb.bloom * (0.58 + audio.kickPulse * 0.22);
+      this._bloomStrengthNode.value = isBusuanzi
+        ? sb.bloom * 0.14
+        : isGothic
+          ? sb.bloom * 0.24
+          : this.trackConfig?.noDrums
+          ? sb.bloom * 0.56
+          : (isSunnyFunk || isOldScar)
+            ? sb.bloom * 0.54
+            : isOverfitting
+              ? sb.bloom * (0.56 + audio.kickPulse * 0.14)
+              : sb.bloom * (0.58 + audio.kickPulse * 0.22);
     }
-    u.uChromatic.value = this.trackConfig?.noDrums
-      ? 0.005 + (sb.multiEcho ?? 0.0) * 0.012
-      : (isSunnyFunk || isOldScar)
-        ? 0.004
-        : 0.015 + sb.glitch * 0.42 + sb.flash * 0.2;
+    u.uChromatic.value = isBusuanzi
+      ? 0.001
+      : isGothic
+        ? 0.0012 + (sb.comicImpact ?? 0.0) * 0.016
+        : this.trackConfig?.noDrums
+        ? 0.005 + (sb.multiEcho ?? 0.0) * 0.012
+        : (isSunnyFunk || isOldScar)
+          ? 0.004
+          : isOverfitting
+            ? 0.007 + (sb.intensity > 0.8 ? audio.kickPulse * 0.014 : 0) + sb.glitch * 0.34 + sb.flash * 0.14
+            : 0.015 + sb.glitch * 0.42 + sb.flash * 0.2;
 
     this._ensureStagePair(sb.prevSlide.url, sb.slide.url);
+
+    if (this.codeStage) {
+      this.codeStage.render(t, sb, lyric, audio);
+    }
 
     // Draw high-res 1920x1080 kinetic typography canvas
     this.lyricEngine.render(t, sb, lyric, audio);

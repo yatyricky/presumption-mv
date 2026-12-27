@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
+import { Fn, instanceColor, texture, uniform, uv } from 'three/tsl';
 
 const BURST_PARTICLES = 1600;
 const AMBIENT_PARTICLES = 220;
 
-// Extreme art-house restraint pools for `06.ERISED` (0 to 11 visible at any instant!)
+// Extreme art-house restraint pools for `07.ERISED` (0 to 11 visible at any instant!)
 const DUST_COUNT = 12;
 const SHARD_COUNT = 8;
 const RIPPLE_COUNT = 6;
@@ -15,11 +16,21 @@ const FLECK_COUNT = 8;
 const STAR_COUNT = 6;
 const INK_COUNT = 4;
 
-// Restrained chiaroscuro pools for `02.旧伤` (0 to 16 visible at any instant!)
+// Restrained chiaroscuro pools for `02.旧伤` (0 to 16 visible at any instant; A8 bridge uses 640 cosmic stardust!)
 const SCAR_EMBER_COUNT = 8;
 const BONE_DUST_COUNT = 8;
 const GOLD_LEAF_COUNT = 6;
 const STAR_SPARK_COUNT = 6;
+const COSMIC_DUST_COUNT = 1100;
+
+// Precision AI optics node pool for `05.过拟合` (1,200 pinpoint nodes)
+const OVERFIT_NODE_COUNT = 1200;
+
+// Exact ortho ellipse measured from `slide_03_blackwater_ember_ring.jpg` (1344x756 -> [-8,8]x[-4.5,4.5])
+const SCAR_RING_CX = 0.0;
+const SCAR_RING_CY = 0.0;
+const SCAR_RING_RX = 3.33;
+const SCAR_RING_RY = 0.83;
 
 function hash(s) {
   return Math.abs(Math.sin(s) * 43758.5453) % 1;
@@ -45,7 +56,7 @@ function makeCanvasTex(size, drawFn, height = size) {
 /**
  * Deterministic WebGPU Particle & Atmosphere Engine:
  * - For Pop-Art tracks (`03.硬通货`): text-pixel firework bursts + dynamic embers/streaks.
- * - For `06.ERISED` (Carbon's restraint blueprint): ZERO particle pollution — localized,
+ * - For `07.ERISED` (Carbon's restraint blueprint): ZERO particle pollution — localized,
  *   act-selective micro-accents (0 to 11 total across the entire 1920x1080 canvas!).
  */
 export class TextParticleBurst {
@@ -56,6 +67,8 @@ export class TextParticleBurst {
     this.mirrorAtmosphere = Boolean(!Array.isArray(trackConfig) && trackConfig.features?.mirrorAtmosphere);
     this.sunnyFunkAtmosphere = Boolean(!Array.isArray(trackConfig) && trackConfig.features?.sunnyFunkAtmosphere);
     this.oldScarAtmosphere = Boolean(!Array.isArray(trackConfig) && trackConfig.features?.oldScarAtmosphere);
+    this.overfittingAtmosphere = Boolean(!Array.isArray(trackConfig) && trackConfig.features?.overfittingAtmosphere);
+    this.proceduralNoParticles = Boolean(!Array.isArray(trackConfig) && trackConfig.features?.proceduralCodeStage);
     this._dummy = new THREE.Object3D();
     this._col = new THREE.Color();
 
@@ -83,12 +96,16 @@ export class TextParticleBurst {
       this.burstSeeds[i * 4 + 3] = hash(s * 0.8 + 8.9);
     }
 
-    if (this.mirrorAtmosphere) {
+    if (this.proceduralNoParticles) {
+      // Pure procedural code stage uses zero ambient floating particles!
+    } else if (this.mirrorAtmosphere) {
       this._initMirrorAtmosphere();
     } else if (this.sunnyFunkAtmosphere) {
       this._initSunnyFunkAtmosphere();
     } else if (this.oldScarAtmosphere) {
       this._initOldScarAtmosphere();
+    } else if (this.overfittingAtmosphere) {
+      this._initOverfittingAtmosphere();
     } else {
       this._initStandardAmbient();
     }
@@ -265,6 +282,10 @@ export class TextParticleBurst {
   }
 
   update(t, sb, audio) {
+    if (this.proceduralNoParticles) {
+      this.burstMesh.visible = false;
+      return;
+    }
     this._updateBurst(t, audio);
     if (this.mirrorAtmosphere) {
       this._updateMirrorAtmosphere(t, sb);
@@ -272,6 +293,8 @@ export class TextParticleBurst {
       this._updateSunnyFunkAtmosphere(t, sb, audio);
     } else if (this.oldScarAtmosphere) {
       this._updateOldScarAtmosphere(t, sb);
+    } else if (this.overfittingAtmosphere) {
+      this._updateOverfittingAtmosphere(t, sb, audio);
     } else {
       this._updateStandardAmbient(t, sb, audio);
     }
@@ -973,15 +996,34 @@ export class TextParticleBurst {
     this.goldLeafMesh.renderOrder = 15;
     this.scene.add(this.goldLeafMesh);
 
-    // 4) Anamorphic razor-thin 4-needle star spark
+    // 4) Anamorphic tapered soft 4-needle star glint
     const starSparkTex = makeCanvasTex(96, (g, s) => {
       const c = s / 2;
-      g.fillStyle = 'rgba(254,249,195,0.95)';
-      g.fillRect(c - 1.2, 6, 2.4, s - 12);
-      g.fillRect(6, c - 1.2, s - 12, 2.4);
+      const hGrad = g.createLinearGradient(8, c, s - 8, c);
+      hGrad.addColorStop(0.0, 'rgba(254,249,195,0.0)');
+      hGrad.addColorStop(0.5, 'rgba(255,253,240,0.92)');
+      hGrad.addColorStop(1.0, 'rgba(254,249,195,0.0)');
+      g.fillStyle = hGrad;
+      g.beginPath();
+      g.moveTo(8, c);
+      g.quadraticCurveTo(c, c - 1.8, s - 8, c);
+      g.quadraticCurveTo(c, c + 1.8, 8, c);
+      g.fill();
+
+      const vGrad = g.createLinearGradient(c, 8, c, s - 8);
+      vGrad.addColorStop(0.0, 'rgba(254,249,195,0.0)');
+      vGrad.addColorStop(0.5, 'rgba(255,253,240,0.92)');
+      vGrad.addColorStop(1.0, 'rgba(254,249,195,0.0)');
+      g.fillStyle = vGrad;
+      g.beginPath();
+      g.moveTo(c, 8);
+      g.quadraticCurveTo(c + 1.8, c, c, s - 8);
+      g.quadraticCurveTo(c - 1.8, c, c, 8);
+      g.fill();
+
       const grad = g.createRadialGradient(c, c, 0, c, c, 18);
-      grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
-      grad.addColorStop(0.4, 'rgba(254,240,138,0.65)');
+      grad.addColorStop(0.0, 'rgba(255,255,255,0.95)');
+      grad.addColorStop(0.35, 'rgba(254,240,138,0.45)');
       grad.addColorStop(1.0, 'rgba(254,240,138,0.0)');
       g.fillStyle = grad;
       g.fillRect(0, 0, s, s);
@@ -1017,6 +1059,63 @@ export class TextParticleBurst {
     this.boneDustSeeds = makeSeeds(BONE_DUST_COUNT, 83);
     this.goldLeafSeeds = makeSeeds(GOLD_LEAF_COUNT, 149);
     this.starSparkSeeds = makeSeeds(STAR_SPARK_COUNT, 211);
+
+    // 5) High-density neutral-white cosmic stardust pool for A8 bridge -> A3/A7 scorched ring convergence
+    // Uses NormalBlending so overlapping ring particles preserve vivid flame-orange saturation under ACES tone mapping!
+    const cosmicTex = makeCanvasTex(64, (g, s) => {
+      const c = s / 2;
+      const grad = g.createRadialGradient(c, c, 0, c, c, c - 2);
+      grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+      grad.addColorStop(0.24, 'rgba(255,255,255,0.92)');
+      grad.addColorStop(0.5, 'rgba(255,255,255,0.38)');
+      grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, s, s);
+    });
+    this._cosmicOpacity = uniform(0.0);
+    const cosmicMat = new THREE.MeshBasicNodeMaterial({
+      transparent: true,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      depthTest: false,
+    });
+    cosmicMat.colorNode = Fn(() => texture(cosmicTex, uv()).rgb.mul(instanceColor))();
+    cosmicMat.opacityNode = Fn(() => texture(cosmicTex, uv()).a.mul(this._cosmicOpacity))();
+    this.cosmicDustMesh = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(0.085, 0.085),
+      cosmicMat,
+      COSMIC_DUST_COUNT
+    );
+    this.cosmicDustMesh.frustumCulled = false;
+    this.cosmicDustMesh.renderOrder = 15;
+    // Allocate instanceColor buffer BEFORE first WebGPU shader compile!
+    for (let i = 0; i < COSMIC_DUST_COUNT; i++) {
+      this.cosmicDustMesh.setColorAt(i, new THREE.Color('#FFFFFF'));
+    }
+    this.scene.add(this.cosmicDustMesh);
+
+    // 6 floats per particle: [sx, sy, ringAngle, ringJitter, twinklePhase, speedSeed]
+    this.cosmicDustSeeds = new Float32Array(COSMIC_DUST_COUNT * 6);
+    for (let i = 0; i < COSMIC_DUST_COUNT; i++) {
+      const s = (i + 37) * 31.17;
+      const r0 = hash(s);
+      const r1 = hash(s * 1.37 + 2.9);
+      const r2 = hash(s * 2.13 + 5.7);
+      const r3 = hash(s * 0.89 + 9.4);
+      const r4 = hash(s * 1.71 + 13.8);
+      const sx = (r0 - 0.5) * 15.4;
+      const sy = (r1 - 0.5) * 8.2;
+      const ringAngle = (i / COSMIC_DUST_COUNT) * Math.PI * 2 + (r2 - 0.5) * 0.08;
+      // 88% tight along the scorched ring rim, 12% delicate inner/outer ember corona
+      const isCorona = i % 8 === 0;
+      const ringJitter = isCorona ? (r3 - 0.5) * 0.45 : (r3 - 0.5) * 0.09;
+      this.cosmicDustSeeds[i * 6 + 0] = sx;
+      this.cosmicDustSeeds[i * 6 + 1] = sy;
+      this.cosmicDustSeeds[i * 6 + 2] = ringAngle;
+      this.cosmicDustSeeds[i * 6 + 3] = ringJitter;
+      this.cosmicDustSeeds[i * 6 + 4] = r4;
+      this.cosmicDustSeeds[i * 6 + 5] = hash(s * 2.71 + 17.3);
+    }
   }
 
   _updateOldScarAtmosphere(t, sb) {
@@ -1032,6 +1131,8 @@ export class TextParticleBurst {
     for (let i = 0; i < BONE_DUST_COUNT; i++) this._hideSlot(this.boneDustMesh, i);
     for (let i = 0; i < GOLD_LEAF_COUNT; i++) this._hideSlot(this.goldLeafMesh, i);
     for (let i = 0; i < STAR_SPARK_COUNT; i++) this._hideSlot(this.starSparkMesh, i);
+    for (let i = 0; i < COSMIC_DUST_COUNT; i++) this._hideSlot(this.cosmicDustMesh, i);
+    this._cosmicOpacity.value = 0.0;
 
     const setDust = (i, x, y, sc, color, intensity) => {
       this._dummy.position.set(x, y, 0.14);
@@ -1082,23 +1183,26 @@ export class TextParticleBurst {
     } else if (id === 'oldscar_pre1' || id === 'oldscar_outro') {
       // Strictly 0 particles for breathless tension & dying silence!
     } else if (id === 'oldscar_chorus1' || id === 'oldscar_chorus2') {
+      // Rising scar embers peel directly off the exact A3/A7 black-water ring perimeter
       const eCount = id === 'oldscar_chorus2' ? 8 : 6;
       for (let i = 0; i < eCount; i++) {
         const r1 = this.scarEmberSeeds[i * 4 + 0];
         const r2 = this.scarEmberSeeds[i * 4 + 1];
-        const phase = (t * (0.16 + r1 * 0.08) + r2) % 1;
-        const x = -4.2 + r1 * 8.4 + Math.sin(t * 1.2 + i * 1.7) * 0.35;
-        const y = -1.6 + phase * 5.2;
-        setEmber(i, x, y, 0.52 + r2 * 0.44, Math.sin(t * 1.1 + i) * 0.35, i % 2 === 0 ? cGold : cCrimson, Math.sin(phase * Math.PI) * 0.9);
+        const phase = (t * (0.14 + r1 * 0.08) + r2) % 1;
+        const ang = (i / eCount) * Math.PI * 2 + r1 * 0.8 + t * 0.06;
+        const x = SCAR_RING_CX + Math.cos(ang) * (SCAR_RING_RX * (0.88 + r1 * 0.22)) + Math.sin(t * 1.1 + i * 1.7) * 0.18;
+        const y = SCAR_RING_CY + Math.sin(ang) * SCAR_RING_RY + phase * 3.4;
+        setEmber(i, x, y, 0.44 + r2 * 0.36, Math.sin(t * 1.1 + i) * 0.3, i % 2 === 0 ? cGold : cCrimson, Math.sin(phase * Math.PI) * 0.88);
       }
-      for (let i = 0; i < 4; i++) {
+      const lCount = id === 'oldscar_chorus2' ? 3 : 2;
+      for (let i = 0; i < lCount; i++) {
         const r1 = this.goldLeafSeeds[i * 4 + 0];
         const r2 = this.goldLeafSeeds[i * 4 + 1];
         const side = i % 2 === 0 ? -1 : 1;
-        const phase = (t * 0.1 + r2) % 1;
-        const x = side * (3.5 + r1 * 3.6);
-        const y = -2.2 + phase * 5.8;
-        setLeaf(i, x, y, 0.52 + r1 * 0.3, t * 0.9 * side + r2 * 4, 0.35 + 0.65 * Math.abs(Math.cos(t * 1.8 + r1 * 6)), Math.sin(phase * Math.PI) * 0.8);
+        const phase = (t * 0.09 + r2) % 1;
+        const x = side * (SCAR_RING_RX * (0.55 + r1 * 0.65));
+        const y = -0.3 + phase * 3.8;
+        setLeaf(i, x, y, 0.4 + r1 * 0.22, t * 0.8 * side + r2 * 4, 0.35 + 0.65 * Math.abs(Math.cos(t * 1.7 + r1 * 6)), Math.sin(phase * Math.PI) * 0.68);
       }
     } else if (id === 'oldscar_interlude') {
       const fade = 1 - smoothstep(83.2, 84.8, t);
@@ -1132,21 +1236,113 @@ export class TextParticleBurst {
         }
       }
     } else if (id === 'oldscar_bridge') {
-      const cut = 1 - smoothstep(158.6, 159.8, t);
-      if (cut > 0.01) {
-        for (let i = 0; i < 6; i++) {
-          const r1 = this.starSparkSeeds[i * 4 + 0];
-          const r2 = this.starSparkSeeds[i * 4 + 1];
-          const pulse = 0.25 + 0.75 * Math.pow(Math.sin(t * (0.9 + r1 * 0.8) + i * 1.4) * 0.5 + 0.5, 2.0);
-          setSpark(i, -6.4 + r1 * 12.8, 0.5 + r2 * 3.4, 0.35 + pulse * 0.65, pulse * 0.85 * cut);
+      const entry = smoothstep(142.8, 144.4, t);
+      const fadeOut = smoothstep(158.4, 160.8, t);
+      const cut = 1.0 - fadeOut;
+      const env = entry * cut;
+      this._cosmicOpacity.value = env * 0.94;
+      if (env > 0.005) {
+        const cCoolStar = new THREE.Color('#CBD5E1');
+        const cFlameBright = new THREE.Color('#FF7A1A');
+        const cFlameOrange = new THREE.Color('#FF4D0A');
+        const cFlameRed = new THREE.Color('#DC2626');
+        // Exact 2:36 ignition cue right as "点着烧光" is sung (155.75s -> 156.85s)
+        const igniteGlobal = smoothstep(155.75, 156.85, t);
+
+        for (let i = 0; i < COSMIC_DUST_COUNT; i++) {
+          const base = i * 6;
+          const sx = this.cosmicDustSeeds[base + 0];
+          const sy = this.cosmicDustSeeds[base + 1];
+          const baseAng = this.cosmicDustSeeds[base + 2];
+          const rJit = this.cosmicDustSeeds[base + 3];
+          const phase = this.cosmicDustSeeds[base + 4];
+          const spd = this.cosmicDustSeeds[base + 5];
+
+          // Per-particle staggered convergence: "所有散开的尘埃 回到原来方向" -> "认出你的模样"
+          const tStart = 146.5 + spd * 1.1;
+          const tEnd = 151.8 + spd * 1.1;
+          const conv = smoothstep(tStart, tEnd, t);
+
+          // Gentle cosmic float while scattered
+          const fx = sx + Math.sin(t * (0.28 + spd * 0.25) + phase * 6.283) * 0.26;
+          const fy = sy + Math.cos(t * (0.22 + spd * 0.2) + phase * 6.283) * 0.18;
+
+          // Target point on exact A3/A7 black-water ring ellipse with slow orbital glide
+          const ang = baseAng + (t - 146.5) * 0.09 * conv;
+          const tx = SCAR_RING_CX + Math.cos(ang) * (SCAR_RING_RX + rJit);
+          const ty = SCAR_RING_CY + Math.sin(ang) * (SCAR_RING_RY + rJit * 0.42);
+
+          // Curved orbital swirl during travel so particles spiral gracefully inward
+          const swirlAmp = Math.sin(conv * Math.PI) * (0.85 + spd * 0.85);
+          const swirlSign = i % 2 === 0 ? 1 : -1;
+          const swirlX = -Math.sin(ang) * swirlAmp * swirlSign;
+          const swirlY = Math.cos(ang) * swirlAmp * 0.48 * swirlSign;
+
+          let x = fx + (tx - fx) * conv + swirlX;
+          let y = fy + (ty - fy) * conv + swirlY;
+
+          // Phase 3 (2:36 "点着烧光"): fast flame-orange wave wraps cleanly around the ring
+          const normAng = ((baseAng % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+          const wave = smoothstep(0.0, 1.0, igniteGlobal * 1.45 - (normAng / (Math.PI * 2)) * 0.45);
+
+          // ~12% corona particles peel upward like tiny fiery embers off the blazing ring
+          const isPeel = i % 8 === 0;
+          if (isPeel && wave > 0.01) {
+            y += wave * wave * (0.65 + spd * 2.1);
+            x += Math.sin(t * 2.8 + phase * 12.0) * 0.16 * wave;
+          } else if (wave > 0.01) {
+            // Subtle incandescent thermal shimmer along the locked ring
+            x += Math.sin(t * 14.0 + i * 2.1) * 0.018 * wave;
+            y += Math.cos(t * 12.0 + i * 1.7) * 0.015 * wave;
+          }
+
+          // Gentle dying-ember drift during smooth 2.4s exit fade
+          if (fadeOut > 0.001) {
+            y += fadeOut * (0.25 + spd * 0.65);
+          }
+
+          // Async star blinking when scattered -> crisp stardust ring -> vivid flame orange at 2:36
+          // Keep RGB vibrant during fadeOut (true GPU alpha handles dissolution without black dots!)
+          const blinkRaw = Math.sin(t * (1.2 + spd * 2.4) + phase * 6.283) * 0.5 + 0.5;
+          const blink = 0.22 + 0.78 * Math.pow(blinkRaw, 2.2);
+          const lum = (blink * (1 - conv) + (0.72 + 0.22 * blinkRaw) * conv) * (1.0 + wave * 0.22);
+
+          const baseScale = 0.45 + spd * 0.65;
+          let sc = isPeel && wave > 0.01
+            ? baseScale * (0.68 + 0.28 * wave)
+            : baseScale * (0.88 + 0.28 * conv) * (1.0 + wave * 0.28);
+          sc *= 1.0 - fadeOut * 0.28;
+
+          this._dummy.position.set(x, y, 0.15);
+          this._dummy.rotation.set(0, 0, 0);
+          this._dummy.scale.setScalar(sc);
+          this._dummy.updateMatrix();
+          this.cosmicDustMesh.setMatrixAt(i, this._dummy.matrix);
+
+          // Pre-2:36 stardust -> smooth per-particle lerp into vivid A3/A7 flame orange
+          this._col.copy(i % 3 === 0 ? cCoolStar : cStar).lerp(cGold, conv * 0.42);
+          if (wave > 0.001) {
+            const targetFlame = isPeel
+              ? cFlameOrange.clone().lerp(cFlameRed, 0.45 + spd * 0.4)
+              : Math.abs(rJit) < 0.024
+                ? cFlameBright
+                : cFlameOrange;
+            this._col.lerp(targetFlame, wave);
+          }
+          const intensityBoost = wave > 0.001 ? 0.98 + wave * 0.24 : 0.95;
+          this._col.multiplyScalar(lum * intensityBoost);
+          this.cosmicDustMesh.setColorAt(i, this._col);
         }
-        // 4 bone dust drifting inward toward cosmic core [0, 0.55]
-        for (let i = 0; i < 4; i++) {
-          const r1 = this.boneDustSeeds[i * 4 + 0];
-          const phase = (t * 0.14 + r1) % 1;
-          const ang = r1 * Math.PI * 2 + i * 1.5;
-          const dist = (1 - phase) * 5.2;
-          setDust(i, Math.cos(ang) * dist, 0.55 + Math.sin(ang) * dist * 0.5, 0.42, cStar, Math.sin(phase * Math.PI) * 0.7 * cut);
+
+        // Keep 4 subtle accent star glints fading out as particles converge
+        const starFade = env * (1 - smoothstep(148.5, 153.5, t));
+        if (starFade > 0.01) {
+          for (let i = 0; i < 4; i++) {
+            const r1 = this.starSparkSeeds[i * 4 + 0];
+            const r2 = this.starSparkSeeds[i * 4 + 1];
+            const pulse = 0.25 + 0.75 * Math.pow(Math.sin(t * (0.9 + r1 * 0.8) + i * 1.4) * 0.5 + 0.5, 2.0);
+            setSpark(i, -6.4 + r1 * 12.8, 0.6 + r2 * 3.2, 0.3 + pulse * 0.48, pulse * 0.72 * starFade);
+          }
         }
       }
     } else if (id === 'oldscar_final' && t < 204.5) {
@@ -1179,5 +1375,293 @@ export class TextParticleBurst {
     if (this.goldLeafMesh.instanceColor) this.goldLeafMesh.instanceColor.needsUpdate = true;
     this.starSparkMesh.instanceMatrix.needsUpdate = true;
     if (this.starSparkMesh.instanceColor) this.starSparkMesh.instanceColor.needsUpdate = true;
+    this.cosmicDustMesh.instanceMatrix.needsUpdate = true;
+    if (this.cosmicDustMesh.instanceColor) this.cosmicDustMesh.instanceColor.needsUpdate = true;
+  }
+
+  _initOverfittingAtmosphere() {
+    // Neutral-white pinpoint texture + NormalBlending + pre-allocated instanceColor
+    // avoids WebGPU dead-color compilation AND dark-dot fade artifacts!
+    const nodeTex = makeCanvasTex(64, (g, s) => {
+      const c = s / 2;
+      const grad = g.createRadialGradient(c, c, 0, c, c, c - 2);
+      grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+      grad.addColorStop(0.28, 'rgba(255,255,255,0.92)');
+      grad.addColorStop(0.55, 'rgba(255,255,255,0.34)');
+      grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, s, s);
+    });
+    this._overfitOpacity = uniform(0.0);
+    const mat = new THREE.MeshBasicNodeMaterial({
+      transparent: true,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      depthTest: false,
+    });
+    mat.colorNode = Fn(() => texture(nodeTex, uv()).rgb.mul(instanceColor))();
+    mat.opacityNode = Fn(() => texture(nodeTex, uv()).a.mul(this._overfitOpacity))();
+
+    this.overfitMesh = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(0.09, 0.09),
+      mat,
+      OVERFIT_NODE_COUNT
+    );
+    this.overfitMesh.frustumCulled = false;
+    this.overfitMesh.renderOrder = 16;
+    for (let i = 0; i < OVERFIT_NODE_COUNT; i++) {
+      this.overfitMesh.setColorAt(i, new THREE.Color('#FFFFFF'));
+    }
+    this.scene.add(this.overfitMesh);
+
+    // 6 floats per node: [r0, r1, r2, r3, angle, ringIdx]
+    this.overfitSeeds = new Float32Array(OVERFIT_NODE_COUNT * 6);
+    for (let i = 0; i < OVERFIT_NODE_COUNT; i++) {
+      const s = (i + 53) * 29.37;
+      this.overfitSeeds[i * 6 + 0] = hash(s);
+      this.overfitSeeds[i * 6 + 1] = hash(s * 1.31 + 2.7);
+      this.overfitSeeds[i * 6 + 2] = hash(s * 2.09 + 5.3);
+      this.overfitSeeds[i * 6 + 3] = hash(s * 0.83 + 9.1);
+      this.overfitSeeds[i * 6 + 4] = (i / OVERFIT_NODE_COUNT) * Math.PI * 2 + (hash(s * 1.7 + 4.1) - 0.5) * 0.14;
+      this.overfitSeeds[i * 6 + 5] = i % 3;
+    }
+  }
+
+  _updateOverfittingAtmosphere(t, sb, audio) {
+    const id = sb.slide.id;
+    const cCyan = new THREE.Color('#22D3EE');
+    const cSky = new THREE.Color('#38BDF8');
+    const cMagenta = new THREE.Color('#FF2E93');
+    const cViolet = new THREE.Color('#E879F9');
+    const cWhite = new THREE.Color('#F8FAFC');
+    const bassPulse = audio?.bassPulse ?? 0.0;
+
+    for (let i = 0; i < OVERFIT_NODE_COUNT; i++) this._hideSlot(this.overfitMesh, i);
+    this._overfitOpacity.value = 0.0;
+
+    const setNode = (i, x, y, sc, color, boost = 1.0, z = 0.15) => {
+      this._dummy.position.set(x, y, z);
+      this._dummy.rotation.set(0, 0, 0);
+      this._dummy.scale.setScalar(sc);
+      this._dummy.updateMatrix();
+      this.overfitMesh.setMatrixAt(i, this._dummy.matrix);
+      this._col.copy(color).multiplyScalar(boost);
+      this.overfitMesh.setColorAt(i, this._col);
+    };
+
+    if (id === 'overfit_intro') {
+      // 240 cyan oscilloscope-wave dots + subtle origin coordinates
+      const entry = smoothstep(0.2, 2.2, t);
+      this._overfitOpacity.value = 0.84 * entry;
+      for (let i = 0; i < 200; i++) {
+        const u = i / 199;
+        const x = (u - 0.5) * 14.4;
+        const env = Math.sin(u * Math.PI);
+        const y = -0.35 + env * (Math.sin(u * 22.0 - t * 2.8) * 0.42 + Math.sin(u * 9.0 + t * 1.4) * 0.22) * (0.6 + bassPulse * 0.55);
+        setNode(i, x, y, 0.42 + env * 0.42, i % 11 === 0 ? cMagenta : cCyan, 0.9 + env * 0.25);
+      }
+      for (let i = 200; i < 240; i++) {
+        const b = i * 6;
+        const r0 = this.overfitSeeds[b + 0];
+        const r1 = this.overfitSeeds[b + 1];
+        const r2 = this.overfitSeeds[b + 2];
+        const x = (r0 - 0.5) * 13.5;
+        const y = (r1 - 0.5) * 6.8 + Math.sin(t * 0.5 + r2 * 6.28) * 0.2;
+        const pulse = 0.35 + 0.65 * Math.pow(Math.sin(t * 1.8 + r2 * 10) * 0.5 + 0.5, 2.0);
+        setNode(i, x, y, 0.38 + pulse * 0.32, cSky, 0.65 + pulse * 0.4);
+      }
+    } else if (id === 'overfit_verse1') {
+      // 40 crisp cyan data packets orbiting the central memory bus
+      this._overfitOpacity.value = 0.86;
+      const beatRate = 118 / 60;
+      for (let i = 0; i < 40; i++) {
+        const u = ((i / 40) + t * 0.08 * beatRate * 0.5) % 1;
+        const ang = u * Math.PI * 2;
+        const rx = i % 2 === 0 ? 3.55 : 2.55;
+        const ry = i % 2 === 0 ? 1.15 : 0.78;
+        const x = Math.cos(ang) * rx;
+        const y = -0.85 + Math.sin(ang) * ry;
+        const hot = i % 5 === 0;
+        setNode(i, x, y, hot ? 0.95 : 0.62, hot ? cMagenta : cCyan, hot ? 1.15 : 0.92);
+      }
+    } else if (id === 'overfit_pre1' || id === 'overfit_pre2') {
+      // 64 cyan/magenta nodes flowing symmetrically into slide_02's magenta dead-loop ring
+      const isPre2 = id === 'overfit_pre2';
+      this._overfitOpacity.value = 0.88;
+      const ringCx = -1.89;
+      const ringCy = -1.42;
+      for (let i = 0; i < 64; i++) {
+        const b = i * 6;
+        const r0 = this.overfitSeeds[b + 0];
+        const phase = (t * (isPre2 ? 0.34 : 0.24) + r0) % 1;
+        const side = i % 2 === 0 ? -1 : 1;
+        const branchSpread = (1 - Math.pow(phase, 0.72)) * (0.9 + (i % 4) * 0.85);
+        const x = ringCx + side * branchSpread + Math.sin(phase * Math.PI * 2 + i) * 0.06;
+        const y = 3.6 - phase * (3.6 - ringCy);
+        const nearLock = smoothstep(0.68, 0.98, phase);
+        this._col.copy(cCyan).lerp(cMagenta, isPre2 ? Math.max(0.35, nearLock) : nearLock);
+        setNode(i, x, y, 0.52 + nearLock * 0.58, this._col, 0.92 + nearLock * 0.28);
+      }
+    } else if (id === 'overfit_chorus1' || id === 'overfit_chorus2' || id === 'overfit_final') {
+      const count = id === 'overfit_final' ? 140 : id === 'overfit_chorus2' ? 120 : 100;
+      this._overfitOpacity.value = 0.9;
+      for (let i = 0; i < count; i++) {
+        const b = i * 6;
+        const r0 = this.overfitSeeds[b + 0];
+        const r1 = this.overfitSeeds[b + 1];
+        const r2 = this.overfitSeeds[b + 2];
+        const baseAng = (i / count) * Math.PI * 2 + r0 * 0.45;
+        const speed = 0.22 + r0 * 0.45;
+        const ang = baseAng + t * speed * (i % 2 === 0 ? 1 : -1);
+        const radius = (0.7 + r1 * 5.2) * (1.0 - bassPulse * 0.08);
+        const phase = (t * (0.18 + r2 * 0.25) + r0) % 1;
+        const x = Math.cos(ang) * radius;
+        const y = id === 'overfit_chorus1'
+          ? -1.6 + phase * 5.2 + Math.sin(ang * 2) * 0.35
+          : Math.sin(ang) * radius * 0.48 + (phase - 0.5) * 2.2;
+        const isMag = i % 3 === 0;
+        const color = i % 9 === 0 ? cWhite : (isMag ? cMagenta : cCyan);
+        const sc = (0.45 + r2 * 0.65) * (1.0 + bassPulse * 0.35);
+        setNode(i, x, y, sc, color, 0.95 + bassPulse * 0.2);
+      }
+    } else if (id === 'overfit_verse2') {
+      // 80 cyan vector-space constellation nodes + 14 magenta cosine homing pulses
+      this._overfitOpacity.value = 0.88;
+      for (let i = 0; i < 80; i++) {
+        const b = i * 6;
+        const r0 = this.overfitSeeds[b + 0];
+        const r1 = this.overfitSeeds[b + 1];
+        const r2 = this.overfitSeeds[b + 2];
+        const x = (r0 - 0.5) * 14.2 + Math.sin(t * 0.35 + r2 * 6.28) * 0.22;
+        const y = (r1 - 0.5) * 6.8 + Math.cos(t * 0.28 + r0 * 6.28) * 0.16;
+        setNode(i, x, y, 0.45 + r2 * 0.42, i % 6 === 0 ? cWhite : cSky, 0.85);
+      }
+      for (let i = 80; i < 94; i++) {
+        const b = i * 6;
+        const ang = ((i - 80) / 14) * Math.PI * 2 + this.overfitSeeds[b + 1] * 0.4;
+        const phase = (t * 0.38 + this.overfitSeeds[b + 0]) % 1;
+        const dist = (1 - phase) * 5.8;
+        setNode(i, Math.cos(ang) * dist, Math.sin(ang) * dist * 0.55, 0.62 + (1 - phase) * 0.45, cMagenta, 1.15);
+      }
+    } else if (id === 'overfit_bridge_denoise') {
+      // ALL 1,200 nodes: chaotic Gaussian noise snow (159.5..163.5) -> razor-sharp nested rings (163.5..176.2)
+      const entry = smoothstep(159.5, 161.2, t);
+      this._overfitOpacity.value = 0.94 * entry;
+      const ringRadii = [2.6, 1.75, 0.95];
+      for (let i = 0; i < OVERFIT_NODE_COUNT; i++) {
+        const b = i * 6;
+        const r0 = this.overfitSeeds[b + 0];
+        const r1 = this.overfitSeeds[b + 1];
+        const r2 = this.overfitSeeds[b + 2];
+        const r3 = this.overfitSeeds[b + 3];
+        const baseAng = this.overfitSeeds[b + 4];
+        const ringIdx = this.overfitSeeds[b + 5];
+
+        const tStart = 163.2 + r2 * 1.6;
+        const tEnd = 173.8 + r2 * 2.4;
+        const conv = smoothstep(tStart, tEnd, t);
+
+        // Noisy scattered position with slight digital jitter fading to 0
+        const noiseAmp = (1 - conv) * (0.28 + r3 * 0.42);
+        const nx = (r0 - 0.5) * 15.6 + Math.sin(t * 7.5 + i * 1.7) * noiseAmp;
+        const ny = (r1 - 0.5) * 8.6 + Math.cos(t * 6.8 + i * 2.3) * noiseAmp;
+
+        const targetR = ringRadii[ringIdx] + (r3 - 0.5) * 0.08;
+        const ang = baseAng + (t - 163.2) * (ringIdx === 2 ? -0.42 : ringIdx === 1 ? 0.28 : -0.18) * conv;
+        const tx = Math.cos(ang) * targetR;
+        const ty = Math.sin(ang) * targetR * (0.86 + ringIdx * 0.06);
+
+        const swirl = Math.sin(conv * Math.PI) * (0.7 + r2 * 0.8);
+        const x = nx + (tx - nx) * conv - Math.sin(ang) * swirl * (ringIdx === 1 ? -1 : 1);
+        const y = ny + (ty - ny) * conv + Math.cos(ang) * swirl * 0.65;
+
+        const isCore = ringIdx === 2;
+        const color = isCore
+          ? cCyan.clone().lerp(cMagenta, conv)
+          : ringIdx === 1
+            ? cSky.clone().lerp(cViolet, conv * 0.65)
+            : cCyan;
+        const sc = (0.48 + r2 * 0.42) * (0.85 + conv * 0.35);
+        setNode(i, x, y, sc, color, 0.92 + conv * 0.22);
+      }
+    } else if (id === 'overfit_bridge_singularity') {
+      // ALL 1,200 nodes shift cyan -> blazing magenta/white & spiral inward to (0,0) event horizon
+      const prog = Math.max(0, Math.min(1, (t - 177.2) / 15.3));
+      const fadeOut = smoothstep(191.0, 192.5, t);
+      this._overfitOpacity.value = 0.96 * (1.0 - fadeOut);
+      const ringRadii = [2.6, 1.75, 0.95];
+      for (let i = 0; i < OVERFIT_NODE_COUNT; i++) {
+        const b = i * 6;
+        const r2 = this.overfitSeeds[b + 2];
+        const r3 = this.overfitSeeds[b + 3];
+        const baseAng = this.overfitSeeds[b + 4];
+        const ringIdx = this.overfitSeeds[b + 5];
+
+        const collapse = Math.pow(prog, 1.35 + r2 * 0.45);
+        const startR = ringRadii[ringIdx] + (r3 - 0.5) * 0.14;
+        const r = startR * (1.0 - collapse * 0.94) + 0.08 * Math.sin(t * 4.0 + i);
+        const angVel = 0.55 + collapse * 5.2 + ringIdx * 0.35;
+        const ang = baseAng + (t - 177.2) * angVel;
+
+        const x = Math.cos(ang) * r;
+        const y = Math.sin(ang) * r * (0.88 - collapse * 0.18);
+
+        const heat = smoothstep(0.05, 0.72, collapse);
+        this._col.copy(cCyan).lerp(cMagenta, heat);
+        if (collapse > 0.78) this._col.lerp(cWhite, (collapse - 0.78) / 0.22 * 0.75);
+        const sc = (0.55 + r2 * 0.48) * (1.0 + collapse * 0.38) * (1.0 - fadeOut * 0.3);
+        setNode(i, x, y, sc, this._col, 0.98 + heat * 0.28);
+      }
+    } else if (id === 'overfit_break') {
+      // Strictly 0 particles during halting monologue (192.5..202.5); then radial tick riser
+      if (t >= 202.5) {
+        const ramp = smoothstep(202.5, 208.65, t);
+        this._overfitOpacity.value = 0.9 * ramp;
+        for (let i = 0; i < 160; i++) {
+          const b = i * 6;
+          const ang = (i / 160) * Math.PI * 2 + this.overfitSeeds[b + 1] * 0.2;
+          const phase = (t * (0.6 + ramp * 1.4) + this.overfitSeeds[b + 0]) % 1;
+          const dist = (1.0 - phase) * (5.6 - ramp * 2.2) + 0.25;
+          setNode(i, Math.cos(ang) * dist, 0.765 + Math.sin(ang) * dist * 0.62, 0.45 + ramp * 0.48, i % 3 === 0 ? cMagenta : cCyan, 0.95 + ramp * 0.25);
+        }
+      }
+    } else if (id === 'overfit_post') {
+      // 120 acid-magenta bias streaks leaning along +4.7 deg RLHF tilt vector
+      this._overfitOpacity.value = 0.92;
+      const tilt = 0.082;
+      const cosT = Math.cos(tilt);
+      const sinT = Math.sin(tilt);
+      for (let i = 0; i < 120; i++) {
+        const b = i * 6;
+        const r0 = this.overfitSeeds[b + 0];
+        const r1 = this.overfitSeeds[b + 1];
+        const phase = (t * (0.75 + r0 * 0.5) + r1) % 1;
+        const lx = -7.8 + phase * 15.6;
+        const ly = (r0 - 0.5) * 6.8;
+        const x = lx * cosT - ly * sinT;
+        const y = lx * sinT + ly * cosT;
+        setNode(i, x, y, 0.62 + r1 * 0.45, i % 4 === 0 ? cCyan : cMagenta, 1.05);
+      }
+    } else if (id === 'overfit_outro') {
+      // 180 cyan/white pinpoint nodes gently converging 360° into slide_08's Fixed Point (0, +0.765)
+      const fade = 1.0 - smoothstep(255.0, 260.8, t);
+      this._overfitOpacity.value = 0.88 * fade;
+      if (fade > 0.005) {
+        const prog = Math.max(0, Math.min(1, (t - 243.5) / 17.5));
+        for (let i = 0; i < 180; i++) {
+          const b = i * 6;
+          const r0 = this.overfitSeeds[b + 0];
+          const r2 = this.overfitSeeds[b + 2];
+          const ang = (i / 180) * Math.PI * 2 + (t - 243.5) * 0.14;
+          const startDist = 1.2 + r0 * 5.2;
+          const dist = startDist * (1.0 - smoothstep(0.0, 0.95, prog) * 0.96);
+          const color = i % 10 === 0 ? cMagenta : (i % 3 === 0 ? cWhite : cCyan);
+          setNode(i, Math.cos(ang) * dist, 0.765 + Math.sin(ang) * dist * 0.56, 0.42 + r2 * 0.34, color, 0.9);
+        }
+      }
+    }
+
+    this.overfitMesh.instanceMatrix.needsUpdate = true;
+    if (this.overfitMesh.instanceColor) this.overfitMesh.instanceColor.needsUpdate = true;
   }
 }

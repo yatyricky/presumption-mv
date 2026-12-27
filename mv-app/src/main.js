@@ -71,6 +71,19 @@ async function bootstrap() {
   const backendName = await mvApp.init();
   overlay.setBackend(backendName);
 
+  // Eagerly load local OFL Chinese brush calligraphy fonts for `06.卜算子·无端`
+  if (track.features?.proceduralStageType === 'busuanzi-ink' && typeof FontFace === 'function') {
+    await Promise.allSettled([
+      new FontFace('BusuanziBrush', "url('./fonts/ZhiMangXing-Regular.ttf')", { display: 'block' })
+        .load()
+        .then((f) => document.fonts.add(f)),
+      new FontFace('BusuanziKai', "url('./fonts/MaShanZheng-Regular.ttf')", { display: 'block' })
+        .load()
+        .then((f) => document.fonts.add(f)),
+      document.fonts.ready,
+    ]);
+  }
+
   exporter = new MVExporter(mvApp.renderer.domElement, audio, (isRec) => {
     overlay.setRecording(isRec);
   });
@@ -83,6 +96,7 @@ async function bootstrap() {
     const sb = track.evaluateStoryboard(t);
     const audioFrame = audio.update(t, sb.intensity);
     const lyric = getActiveLyric(lyricLines, t, track.lyricOptions);
+    lyric.allLines = lyricLines;
     mvApp.renderAt(t, sb, lyric, audioFrame);
 
     if (!offlineMode) {
@@ -200,6 +214,17 @@ async function bootstrap() {
     renderFrame: (t) => {
       renderAt(t);
       return lastState;
+    },
+    setLayerVisibility: ({ stage, lyric, particles, watermark } = {}) => {
+      if (typeof stage === 'boolean' && mvApp.stageMesh) mvApp.stageMesh.visible = stage;
+      if (typeof lyric === 'boolean' && mvApp.lyricMesh) {
+        mvApp.lyricMesh.visible = lyric;
+        if (mvApp.codeStage && 'showLyrics' in mvApp.codeStage) {
+          mvApp.codeStage.showLyrics = lyric;
+        }
+      }
+      if (typeof particles === 'boolean' && mvApp.particles?.group) mvApp.particles.group.visible = particles;
+      if (typeof watermark === 'boolean' && mvApp.watermarkMesh) mvApp.watermarkMesh.visible = watermark;
     },
     getDuration: () => audio.getDuration(),
     getState: () => lastState,

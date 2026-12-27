@@ -77,6 +77,8 @@ export function createMvUniforms() {
     uEtherTint: uniform(new THREE.Color(0.022, 0.04, 0.095)),
     // FX 7-11: Sunny Funk / 35mm Analog Summer (`08.答案`, all default 0.0)
     uFilmHalation: uniform(0.0),
+    // FX 14 — Warm-Ring Luminance Modulation (`02.旧伤` A3/A7 rhythmic flare; 1.0 = neutral)
+    uRingGlow: uniform(1.0),
     uSunBleach: uniform(0.0),
     uRisoGrain: uniform(0.0),
     uSummerShimmer: uniform(0.0),
@@ -91,6 +93,23 @@ export function createMvUniforms() {
     uSeaRippleAmt: uniform(0.0),
     uSeaRippleMode: uniform(0.0),
     uParallelRay: uniform(0.0),
+    // FX 15: Real GPU Schwarzschild Ray-Marched Gargantua Black Hole (`05.过拟合` Acts 16-17)
+    uBlackHoleAmt: uniform(0.0),
+    uBhCamDist: uniform(13.5),
+    uBhPitch: uniform(0.16),
+    uBhYaw: uniform(0.0),
+    uBhRoll: uniform(-0.12),
+    uBhCooling: uniform(0.0),
+    uBhSpin: uniform(1.0),
+    uBhFade: uniform(1.0),
+    uBhCenterY: uniform(0.0),
+    // FX 16: Song-Dynasty Xuan-Paper & Wet-Edge Ink-Bleed (`06.卜算子·无端`, default 0.0)
+    uXuanPaperAmt: uniform(0.0),
+    // FX 17: Gothic Ink-Comic Black / White / Crimson (`01.异端` & `09.绯红礼拜`, default 0.0)
+    uGothicComicAmt: uniform(0.0),
+    uGothicHalftone: uniform(0.0),
+    uCrimsonPulse: uniform(0.0),
+    uComicImpact: uniform(0.0),
     // Legacy unused haze kept at 0 for compatibility
     uPrismHaze: uniform(0.0),
     uEmissiveBoost: uniform(1.14),
@@ -103,11 +122,13 @@ export function createMvUniforms() {
 
 /**
  * Fullscreen 16:9 2.5D Slide Stage shader (multi-track WebGPU/TSL):
- * Supports both Pop-Art Anime (`03.硬通货`) and Art-House Dream-Pop (`06.ERISED`)
+ * Supports both Pop-Art Anime (`03.硬通货`) and Art-House Dream-Pop (`07.ERISED`)
  * with distinct, act-gated shader modules.
  */
-export function createSlideStageMaterial(u, texA, texB) {
+export function createSlideStageMaterial(u, texA, texB, options = {}) {
+  const supportOverlayAlpha = Boolean(options.supportOverlayAlpha);
   const mat = new THREE.MeshBasicNodeMaterial({
+    transparent: supportOverlayAlpha,
     depthWrite: false,
     depthTest: false,
   });
@@ -217,12 +238,19 @@ export function createSlideStageMaterial(u, texA, texB) {
       .add(seaRipOffset)
       .add(0.5);
 
+    // FX 16a — Subtle organic Xuan-paper mulberry fiber micro-deflection (0.0 on all other tracks)
+    const xpGate = smoothstep(0.01, 0.08, u.uXuanPaperAmt);
+    const fiberA = sin(baseUv.x.mul(390.0).add(sin(baseUv.y.mul(145.0)).mul(2.4)));
+    const fiberB = cos(baseUv.y.mul(290.0).sub(sin(baseUv.x.mul(175.0)).mul(2.1)));
+    const xpWarp = vec2(fiberA, fiberB).mul(0.00012).mul(xpGate);
+    const uvBs = clamp(uvB.add(xpWarp), 0.0, 1.0);
+
     const colA = texture(texA, clamp(uvA, 0.0, 1.0)).rgb;
 
     const rgbOff = totalGlitch.mul(glitchGate).mul(0.01);
-    const cB_r = texture(texB, clamp(uvB.add(vec2(rgbOff, 0.0)), 0.0, 1.0)).r;
-    const cB_g = texture(texB, clamp(uvB, 0.0, 1.0)).g;
-    const cB_b = texture(texB, clamp(uvB.sub(vec2(rgbOff, 0.0)), 0.0, 1.0)).b;
+    const cB_r = texture(texB, clamp(uvBs.add(vec2(rgbOff, 0.0)), 0.0, 1.0)).r;
+    const cB_g = texture(texB, uvBs).g;
+    const cB_b = texture(texB, clamp(uvBs.sub(vec2(rgbOff, 0.0)), 0.0, 1.0)).b;
     let colB = vec3(cB_r, cB_g, cB_b);
 
     // FX 2 — Selective Tilt-Shift Peripheral Vertigo Defocus (center stays razor-sharp when <= 0.45)
@@ -328,15 +356,15 @@ export function createSlideStageMaterial(u, texA, texB) {
       return c.mul(mask);
     };
     const cutCenter = extractBright(uvB).mul(0.22);
-    const cutCard = extractBright(uvB.add(vec2(0.0045, 0.0)))
-      .add(extractBright(uvB.add(vec2(-0.0045, 0.0))))
-      .add(extractBright(uvB.add(vec2(0.0, 0.008))))
-      .add(extractBright(uvB.add(vec2(0.0, -0.008))))
+    const cutCard = extractBright(uvB.add(vec2(0.0024, 0.0)))
+      .add(extractBright(uvB.add(vec2(-0.0024, 0.0))))
+      .add(extractBright(uvB.add(vec2(0.0, 0.0043))))
+      .add(extractBright(uvB.add(vec2(0.0, -0.0043))))
       .mul(0.115);
-    const cutDiag = extractBright(uvB.add(vec2(0.0105, 0.0185)))
-      .add(extractBright(uvB.add(vec2(-0.0105, 0.0185))))
-      .add(extractBright(uvB.add(vec2(0.0105, -0.0185))))
-      .add(extractBright(uvB.add(vec2(-0.0105, -0.0185))))
+    const cutDiag = extractBright(uvB.add(vec2(0.0052, 0.0092)))
+      .add(extractBright(uvB.add(vec2(-0.0052, 0.0092))))
+      .add(extractBright(uvB.add(vec2(0.0052, -0.0092))))
+      .add(extractBright(uvB.add(vec2(-0.0052, -0.0092))))
       .mul(0.08);
     const cutGlow = cutCenter.add(cutCard).add(cutDiag);
     const breath = sin(u.uTime.mul(0.85)).mul(0.16).add(0.84);
@@ -361,14 +389,27 @@ export function createSlideStageMaterial(u, texA, texB) {
       return smoothstep(0.62, 0.92, lm);
     };
     const coreBright = smoothstep(0.62, 0.92, dot(colB, vec3(0.299, 0.587, 0.114)));
-    const avgNeighborBright = halBright(uvB.add(vec2(0.014, 0.009)))
-      .add(halBright(uvB.add(vec2(-0.014, 0.009))))
-      .add(halBright(uvB.add(vec2(0.014, -0.009))))
-      .add(halBright(uvB.add(vec2(-0.014, -0.009))))
-      .mul(0.25);
+    const avgNeighborBright = halBright(uvB.add(vec2(0.0045, 0.0)))
+      .add(halBright(uvB.add(vec2(-0.0045, 0.0))))
+      .add(halBright(uvB.add(vec2(0.0, 0.008))))
+      .add(halBright(uvB.add(vec2(0.0, -0.008))))
+      .add(halBright(uvB.add(vec2(0.0075, 0.013))))
+      .add(halBright(uvB.add(vec2(-0.0075, 0.013))))
+      .add(halBright(uvB.add(vec2(0.0075, -0.013))))
+      .add(halBright(uvB.add(vec2(-0.0075, -0.013))))
+      .mul(0.125);
     const haloMask = clamp(avgNeighborBright.sub(coreBright.mul(0.42)), 0.0, 1.0);
     const haloCol = mix(vec3(1.0, 0.42, 0.15), u.uAccent, 0.28).mul(haloMask);
     blended = blended.add(haloCol.mul(vec3(1.0).sub(blended.mul(0.45))).mul(u.uFilmHalation).mul(0.42).mul(halGate));
+
+    // FX 14 — Warm-Ring Luminance Modulation (`02.旧伤` A3/A7 rhythmic flare; 1.0 = neutral)
+    const ringWarmMask = smoothstep(0.06, 0.24, blended.r.sub(blended.b))
+      .mul(smoothstep(0.08, 0.34, blended.r));
+    const ringMod = mix(1.0, u.uRingGlow, ringWarmMask);
+    blended = blended.mul(ringMod);
+    const ringHot = max(u.uRingGlow.sub(1.0), 0.0);
+    const ringCoreMask = smoothstep(0.42, 0.86, blended.r).mul(ringWarmMask);
+    blended = blended.add(vec3(1.0, 0.68, 0.24).mul(ringCoreMask).mul(ringHot).mul(0.55));
 
     // FX 9 — Sun-Bleached Late-Summer Ink Fade (`08.答案` Verse 2)
     const bleachGate = smoothstep(0.01, 0.08, u.uSunBleach);
@@ -595,7 +636,7 @@ export function createSlideStageMaterial(u, texA, texB) {
     const pRayTint = mix(vec3(1.0, 0.97, 0.88), u.uAccent, 0.18);
     blended = blended.add(pRayTint.mul(shaftSum).mul(pLongFade).mul(pHorizFade).mul(u.uParallelRay).mul(0.24).mul(pRayGate));
 
-    // Pop-Art light-leak & stage spotlight (strictly 0.0 in `06.ERISED`, preserved for `03.硬通货`)
+    // Pop-Art light-leak & stage spotlight (strictly 0.0 in `07.ERISED`, preserved for `03.硬通货`)
     const leakCoord = baseUv.x.mul(1.2).add(baseUv.y.mul(0.55)).sub(sin(u.uTime.mul(0.45)).mul(0.65).add(0.85));
     const leakBand1 = pow(clamp(abs(leakCoord).mul(2.8).oneMinus(), 0.0001, 1.0), 2.4);
     const leakBand2 = pow(clamp(abs(leakCoord.sub(0.55)).mul(3.4).oneMinus(), 0.0001, 1.0), 3.0);
@@ -625,9 +666,51 @@ export function createSlideStageMaterial(u, texA, texB) {
     blended = blended.add(grain.sub(0.5).mul(0.014).mul(u.uFilmGrain));
 
     const vig = smoothstep(0.95, 0.34, dist);
-    let finalCol = blended.mul(vig.mul(0.26).add(0.74));
+    const vigFactor = supportOverlayAlpha
+      ? mix(vig.mul(0.26).add(0.74), 1.0, smoothstep(0.01, 0.08, u.uBlackHoleAmt))
+      : vig.mul(0.26).add(0.74);
+    let finalCol = blended.mul(vigFactor);
 
-    // Outro "Fading Into Ether" mist dissolution (default blue-mist for 06, obsidian ash for 02)
+    // FX 16b — Subtle Wet-Edge Ink Pooling & Antique Xuan-Paper Tooth (`06.卜算子·无端`)
+    const xpSampleL = dot(texture(texB, clamp(uvBs.add(vec2(-0.0016, 0.0)), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    const xpSampleR = dot(texture(texB, clamp(uvBs.add(vec2(0.0016, 0.0)), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    const xpSampleU = dot(texture(texB, clamp(uvBs.add(vec2(0.0, -0.0028)), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    const xpSampleD = dot(texture(texB, clamp(uvBs.add(vec2(0.0, 0.0028)), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    const xpCenterLum = dot(blended, vec3(0.299, 0.587, 0.114));
+    const xpAvgN = xpSampleL.add(xpSampleR).add(xpSampleU).add(xpSampleD).mul(0.25);
+    const xpWetEdge = smoothstep(0.015, 0.16, xpAvgN.sub(xpCenterLum)).mul(0.055);
+    const xpCell = floor(baseUv.mul(vec2(960.0, 540.0)));
+    const xpFiber = fract(sin(dot(xpCell, vec2(12.9898, 78.233))).mul(43758.5453)).sub(0.5);
+    const xpWeave = sin(baseUv.x.mul(720.0).add(baseUv.y.mul(240.0))).mul(cos(baseUv.y.mul(510.0).sub(baseUv.x.mul(160.0)))).mul(0.012);
+    const xpMottle = sin(baseUv.x.mul(11.0).add(sin(baseUv.y.mul(7.0)))).mul(cos(baseUv.y.mul(9.0).sub(baseUv.x.mul(5.0)))).mul(0.014);
+    const scrollEdge = smoothstep(0.42, 0.96, dist);
+    const scrollTint = mix(vec3(1.0), vec3(0.895, 0.875, 0.825), scrollEdge.mul(0.75));
+    const xpCol = blended
+      .mul(scrollTint)
+      .sub(vec3(xpWetEdge.mul(0.95), xpWetEdge.mul(0.88), xpWetEdge.mul(0.82)))
+      .add(vec3(xpFiber.mul(0.022).add(xpWeave).add(xpMottle)));
+    finalCol = mix(finalCol, clamp(xpCol, 0.0, 1.0), xpGate);
+
+    // FX 17 — Gothic Ink-Comic 45° Ben-Day Halftone, Ink Tooth, Crimson Heartbeat & Impact Quantizer
+    const gGate = smoothstep(0.01, 0.08, u.uGothicComicAmt);
+    const gPx = baseUv.mul(vec2(1920.0, 1080.0)).div(8.5);
+    const gRot = vec2(gPx.x.add(gPx.y), gPx.y.sub(gPx.x)).mul(0.7071);
+    const gDotDist = length(fract(gRot).sub(0.5));
+    const gLum = dot(blended, vec3(0.299, 0.587, 0.114));
+    const gPenumbra = smoothstep(0.03, 0.12, gLum).mul(smoothstep(0.46, 0.24, gLum)).mul(smoothstep(0.22, 0.85, dist));
+    const gHalftone = smoothstep(0.34, 0.25, gDotDist).mul(gPenumbra).mul(u.uGothicHalftone);
+    const gInkTooth = fract(sin(dot(floor(baseUv.mul(vec2(1920.0, 1080.0))), vec2(12.9898, 78.233))).mul(43758.5453)).sub(0.5).mul(0.022).mul(smoothstep(0.02, 0.15, gLum));
+    const gEdge = pow(clamp(smoothstep(0.38, 0.96, dist), 0.0001, 1.0), 1.8);
+    const gPulse = u.uCrimsonPulse.mul(u.uBass.mul(0.45).add(0.55));
+    const gBase = blended.mul(gHalftone.mul(0.55).oneMinus()).add(vec3(gInkTooth)).add(vec3(0.22, 0.012, 0.018).mul(gEdge).mul(gPulse));
+    const gRedDom = smoothstep(0.22, 0.36, blended.r.sub(max(blended.g, blended.b)));
+    const gBwSnap = smoothstep(0.36, 0.40, gLum);
+    const gImpactBW = vec3(gBwSnap.oneMinus().mul(0.965));
+    const gImpactCol = mix(gImpactBW, vec3(0.98, 0.08, 0.10), gRedDom);
+    const gOut = mix(clamp(gBase, 0.0, 1.0), gImpactCol, smoothstep(0.1, 0.9, u.uComicImpact));
+    finalCol = mix(finalCol, gOut, gGate);
+
+    // Outro "Fading Into Ether" mist dissolution (default blue-mist for 07, obsidian ash for 02)
     const etherMist = u.uEtherTint;
     finalCol = mix(finalCol, etherMist, clamp(u.uEtherFade, 0.0, 0.94));
 
@@ -647,8 +730,17 @@ export function createSlideStageMaterial(u, texA, texB) {
 
     const barMask = smoothstep(u.uLetterbox, u.uLetterbox.add(0.012), baseUv.y)
       .mul(smoothstep(u.uLetterbox, u.uLetterbox.add(0.012), baseUv.y.oneMinus()));
-    return finalCol.mul(barMask);
+    const finalBarMask = mix(barMask, 1.0, max(xpGate, gGate));
+    return finalCol.mul(finalBarMask);
   })();
+
+  if (supportOverlayAlpha) {
+    mat.opacityNode = Fn(() => {
+      const baseUv = uv();
+      const bhOverlay = smoothstep(0.01, 0.08, u.uBlackHoleAmt);
+      return mix(1.0, texture(texB, clamp(baseUv, 0.0, 1.0)).a, bhOverlay);
+    })();
+  }
 
   return mat;
 }
